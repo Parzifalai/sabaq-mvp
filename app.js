@@ -402,7 +402,7 @@ function shell(active, body, role = 'o') {
     <div class="logo brand">${MK}<img src="img/logo_sabaq.png" alt="Sabaq"></div>
     <div class="org"><span class="sq">${ORG_LOGO}</span><div><b>${esc(S.center.name)}</b><span>${esc(S.center.city)} · ${role === 'o' ? S.students.length + ' учеников' : meSub.toLowerCase()}</span></div></div>
     <nav class="nav" aria-label="Разделы">${nav.map(([k, i, t, b]) => `<a href="${R.base}${k}" class="${active === k ? 'on' : ''}"${active === k ? ' aria-current="page"' : ''}>${ic(i)}<span>${t}</span>${b ? `<span class="badge">${b}</span>` : ''}</a>`).join('')}
-      <div class="cap alt">Демо: другие роли</div>${OTHER.filter(o => o[0] !== role).map(o => `<a class="alt" href="${o[1]}">${ic(o[2])}<span>${o[3]}</span></a>`).join('')}</nav>
+      <div class="cap alt">Демо: другие роли</div>${OTHER.filter(o => o[0] !== role).map(o => `<a class="alt" href="${o[1]}">${ic(o[2])}<span>${o[3]}</span></a>`).join('')}<a class="alt" href="#" data-act="reset">${ic('reset')}<span>Сбросить демо</span></a></nav>
     <div class="bottom"><div class="me">${AVA(meName)}<div><b>${esc(meName)}</b><span>${esc(meSub)}</span></div><a href="#/" class="btn ghost sm" style="margin-left:auto" aria-label="Выйти">${ic('out', 14)}</a></div></div>
   </aside><main class="main">
     <div class="topbar"><span class="brand tb-brand">${MK}</span><div class="crumb">${esc(S.center.name)} / <b>${title}</b></div>
@@ -844,7 +844,7 @@ A['remind-all'] = () => {
 };
 A['tour-open'] = () => { S.tourOpen = true; tourMobileOpen = true; save(); $('#tourbox').innerHTML = tourHtml(); };
 A['tour-close'] = () => { S.tourOpen = false; tourMobileOpen = false; save(); $('#tourbox').innerHTML = tourHtml(); };
-A.reset = () => { localStorage.removeItem(KEY); S = seed(); load(); save(); teacherDone = null; teacherLesson = null; toast('Демо-данные созданы заново'); render(); };
+A.reset = () => { localStorage.removeItem(KEY); S = seed(); load(); save(); teacherDone = null; teacherLesson = null; teacherPicked = false; toast('Демо-данные созданы заново'); render(); };
 A.week = el => { const d = +el.dataset.d; weekOffset = d === 0 ? 0 : weekOffset + d; render(); };
 A['lead-done'] = el => { const l = S.leads.find(x => x.id === el.dataset.id); l.status = 'done'; save(); toast('Заявка обработана'); render(); };
 A.cat = el => { catFilter = el.dataset.v; render(); };
