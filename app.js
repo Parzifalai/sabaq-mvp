@@ -666,7 +666,7 @@ route(/^\/t(?:\/(\w+))?$/, page => {
   if (!teacherPicked) { const u = unmarked()[0]; if (u) teacherId = G(u.gid).teacherId; teacherPicked = true; }
   const t = TCH(teacherId), mine = tLessons(), first = t.name.split(' ')[0];
   if (page === 'today') {
-    const list = [...mine.filter(l => l.status === 'planned' && l.date < T), ...mine.filter(l => l.date === T && l.status !== 'cancelled')].sort(byTime);
+    const list = [...mine.filter(l => (l.status === 'planned' && l.date < T) || (l.id === teacherDone && l.date < T)), ...mine.filter(l => l.date === T && l.status !== 'cancelled')].sort(byTime);
     const next = mine.filter(l => l.date > T).sort(byTime).slice(0, 4);
     if (!teacherLesson || !list.find(l => l.id === teacherLesson)) { const f = list.find(l => l.status === 'planned') || list[0]; teacherLesson = f ? f.id : null; teacherDraft = {}; }
     const L = S.lessons.find(l => l.id === teacherLesson);
