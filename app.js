@@ -7,7 +7,7 @@
 /* ------------------------------------------------------------------ utils */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => Math.round(n).toLocaleString('ru-RU') + ' ₸';
+const money = n => Math.round(n).toLocaleString('ru-RU') + ' ₸';
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -54,6 +54,10 @@ const P = {
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
   reset: 'M4 12a8 8 0 1 0 2.3-5.6L4 8.5M4 4v4.5h4.5',
   teacher: 'M3 5h18v11H3zM8 20h8M12 16v4M7 9h6M7 12h4',
+  chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
+  ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M5.6 5.6l12.8 12.8',
+  flag: 'M5 21V4h11l-1.5 4 1.5 4H5',
+  min: 'M5 12h14',
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 
@@ -135,6 +139,29 @@ function load() {
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
   const stale = S && (TODAY - parse(S.seededOn)) / 864e5 > 6;
   if (!S || S.v !== 4 || stale) { S = seed(); save(); }
+  S.tour = S.tour || {}; S.fixed = S.fixed ?? 350000;
+  if (S.tourOpen === undefined) S.tourOpen = true;
+}
+/* demo tour: the path a jury member can click through in two minutes */
+const TOUR = [
+  ['mark', 'Отметьте забытый урок', 'Владелец видит его в «Требует внимания». Одна отметка спишет абонементы и начислит зарплату.', '#/o/home', 'Главная владельца'],
+  ['debt', 'Найдите должника', 'Откройте карточку ученика с красными клетками: долг виден в тенге.', '#/o/finance', 'Финансы'],
+  ['remind', 'Напомните родителю', 'Sabaq сам пишет текст для WhatsApp с суммой и ссылкой на оплату.', '#/o/finance', 'Финансы'],
+  ['ppay', 'Оплатите как родитель', 'Кабинет родителя: Kaspi QR, и абонемент пополнится сразу.', '#/p/home', 'Кабинет родителя'],
+  ['cancel', 'Отмените урок', 'В расписании: урок отменён, занятия не списаны, родители предупреждены.', '#/o/schedule', 'Расписание'],
+  ['trial', 'Запишитесь на пробный', 'Публичный каталог: свободные места берутся прямо из расписания.', '#/catalog', 'Каталог мест'],
+  ['convert', 'Превратите заявку в ученика', 'Заявка из каталога → ученик в группе в один шаг.', '#/o/catalog', 'Заявки'],
+  ['analytics', 'Посмотрите аналитику', 'Главная метрика, продления и экономика центра за месяц.', '#/o/analytics', 'Аналитика'],
+];
+let tourMobileOpen = false;
+function tourDone(k) { if (!S.tour[k]) { S.tour[k] = 1; save(); const n = TOUR.filter(t => S.tour[t[0]]).length; if (n === TOUR.length) setTimeout(() => toast('Демо-тур пройден: вы увидели весь цикл урока и денег'), 900); } }
+function tourHtml() {
+  const done = TOUR.filter(t => S.tour[t[0]]).length, cur = TOUR.findIndex(t => !S.tour[t[0]]);
+  const narrow = matchMedia('(max-width: 860px)').matches;
+  if (narrow ? !tourMobileOpen : !S.tourOpen) return `<button class="tour-fab" data-act="tour-open">${ic('flag', 18)}Демо-тур<span class="n">${done}/${TOUR.length}</span></button>`;
+  return `<aside class="tour" aria-label="Демо-тур"><header>${ic('flag', 18)}<b>Демо-тур</b><span>${done} из ${TOUR.length}</span><button data-act="tour-close" aria-label="Свернуть">${ic('min', 16)}</button></header>
+    <div class="prog" aria-hidden="true">${TOUR.map(t => `<i class="${S.tour[t[0]] ? 'on' : ''}"></i>`).join('')}</div>
+    <ol>${TOUR.map((t, i) => `<li class="${S.tour[t[0]] ? 'done' : ''} ${i === cur ? 'cur' : ''}"><span class="c" aria-hidden="true"></span><div><b>${t[1]}</b>${i === cur ? `<p>${t[2]}</p><a href="${t[3]}">${t[4]}</a>` : ''}</div></li>`).join('')}</ol></aside>`;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode: keep in memory */ } }
 
@@ -198,70 +225,136 @@ const routes = [];
 const route = (re, fn) => routes.push([re, fn]);
 function render() {
   const h = location.hash.slice(1) || '/';
-  for (const [re, fn] of routes) { const m = h.match(re); if (m) { document.getElementById('app').innerHTML = fn(...m.slice(1)); window.scrollTo(0, 0); after.forEach(f => f()); after = []; return; } }
+  for (const [re, fn] of routes) {
+    const m = h.match(re); if (!m) continue;
+    const keep = h === lastRoute ? window.scrollY : 0; lastRoute = h;
+    document.getElementById('app').innerHTML = fn(...m.slice(1));
+    document.getElementById('tourbox').innerHTML = h === '/' ? '' : tourHtml();
+    window.scrollTo(0, keep); after.forEach(f => f()); after = []; return;
+  }
   location.hash = '/';
 }
-let after = [];
-window.addEventListener('hashchange', render);
+let after = [], lastRoute = null;
+window.addEventListener('hashchange', () => { tourMobileOpen = false; render(); });
 
-/* ------------------------------------------------------------------ login */
+/* ------------------------------------------------------------------ landing */
+/* abonement cells: used lessons get the stamp, remaining are empty, debt spills past the margin */
+function abCells(b, n, fresh = -1) {
+  const used = b < 0 ? n : Math.max(0, n - b), left = Math.max(0, b), debtN = b < 0 ? Math.min(-b, 12) : 0;
+  const cells = [];
+  for (let i = 0; i < Math.min(used, 24); i++) cells.push(`<i class="u${i === fresh ? ' new' : ''}"></i>`);
+  for (let i = 0; i < Math.min(left, 24 - Math.min(used, 24)); i++) cells.push('<i></i>');
+  for (let i = 0; i < debtN; i++) cells.push(`<i class="d${fresh === 'debt' && i === debtN - 1 ? ' new' : ''}"></i>`);
+  return `<div class="cells" aria-hidden="true">${cells.join('')}</div>`;
+}
+const hero = { b: 4, n: 12, salary: 0, marked: 0, price: 3000, rate: 12000 };
+function heroCard(fresh = -1) {
+  const b = hero.b;
+  return `<div class="top">${AVA('Арман Касымов')}<div><b>Арман Касымов</b><span>ЕНТ: математика · 12 занятий за 36 000 ₸</span></div></div>
+    ${abCells(b, hero.n, fresh)}
+    <div class="count"><span class="big num ${b < 0 ? 'red' : ''}">${Math.abs(b)}</span><span>${b < 0 ? plural(-b, 'занятие в долг', 'занятия в долг', 'занятий в долг') : plural(b, 'занятие осталось', 'занятия осталось', 'занятий осталось')}</span></div>
+    ${b <= -3 ? `<button class="btn ghost lg" data-act="hero-reset">${ic('reset', 18)}Родитель оплатил пакет</button>` : `<button class="btn lg" data-act="hero-mark">${ic('check', 18)}Урок проведён</button>`}`;
+}
+function heroFx() {
+  const b = hero.b, m = hero.marked;
+  return `<div data-k="ab">${ic('book', 18)}<span>Абонемент</span><b>${m ? `−${lessonsWord(m)}` : 'ждёт отметки'}</b></div>
+    <div data-k="wa">${ic('send', 18)}<span>Родителю в WhatsApp</span><b>${m ? (b < 0 ? `долг ${money(-b * hero.price)}` : `осталось ${b}`) : '—'}</b></div>
+    <div data-k="pay">${ic('wallet', 18)}<span>Зарплата Айгерим</span><b>${m ? '+' + money(hero.salary) : '—'}</b></div>
+    <div data-k="debt" class="${b < 0 ? 'bad' : ''}">${ic('coins', 18)}<span>${b < 0 ? 'Долг, напоминание готово' : 'Долг'}</span><b>${money(Math.max(0, -b) * hero.price)}</b></div>`;
+}
+const LOSS = { st: 120, price: 3000, miss: 1.5, late: 12 };
+function lossCalc() {
+  const { st, price, miss, late } = LOSS;
+  const lessons = st * 10, missed = Math.round(lessons * miss / 100), fam = Math.round(st * late / 100), teachers = Math.max(1, Math.ceil(st / 12));
+  const a = missed * price, d = Math.round(fam * 3 * price * 0.25), p = Math.round(teachers * 0.5 * price * 4), sum = a + d + p;
+  const days = Math.ceil(35000 / (sum / 30));
+  return `<h3>Чек потерь <span>за месяц</span></h3>
+    <div class="ln"><span>Несписанные уроки<small>${missed} ${plural(missed, 'урок', 'урока', 'уроков')} из ${lessons} × ${money(price)}</small></span><b class="num">${money(a)}</b></div>
+    <div class="ln"><span>Забытые долги<small>${fam} ${plural(fam, 'семья', 'семьи', 'семей')} × 3 урока, не вернули четверть</small></span><b class="num">${money(d)}</b></div>
+    <div class="ln"><span>Ошибки в зарплате<small>${teachers} ${plural(teachers, 'преподаватель', 'преподавателя', 'преподавателей')} × полурока в месяц</small></span><b class="num">${money(p)}</b></div>
+    <div class="total"><span>Центр теряет</span><b class="num">${money(sum)}</b></div>
+    <div class="vs">${sum > 35000 ? `Sabaq «Рост» стоит <b>35 000 ₸</b> в месяц и окупается за <b>${days} ${plural(days, 'день', 'дня', 'дней')}</b>. Дальше центр сохраняет ${money(sum - 35000)} в месяц.` : `При таких цифрах Sabaq не окупится, и мы скажем это честно: он нужен центрам примерно от 60 учеников.`}</div>
+    <p class="fine">Расчётная модель авторов, не статистика: проверим её на пилотных центрах. Ставка преподавателя принята как 4 цены урока.</p>`;
+}
+const slider = (k, label, min, max, step, fmt, hint = '') => `<div class="sl"><label for="sl-${k}">${label}</label><output id="o-${k}" for="sl-${k}">${fmt(LOSS[k])}</output>
+  <input id="sl-${k}" type="range" min="${min}" max="${max}" step="${step}" value="${LOSS[k]}" data-input="loss" data-k="${k}">${hint ? `<small>${hint}</small>` : ''}</div>`;
+const LOSS_FMT = { st: v => v, price: v => money(v), miss: v => String(v).replace('.', ',') + ' %', late: v => v + ' %' };
+
 route(/^\/$/, () => `
 <div class="lp">
   <header class="lp-top"><div class="lp-in">
     <a href="#/" class="brand"><img class="mk" src="icons/mark.svg" alt=""><img src="img/logo_sabaq.png" alt="Sabaq"></a>
-    <nav class="lp-nav"><a href="#how" data-scroll>Как работает</a><a href="#roles" data-scroll>Кабинеты</a><a href="#price" data-scroll>Цена</a><a href="#/catalog">Каталог мест</a></nav>
-    <a class="btn" href="#roles" data-scroll>Войти в демо</a>
+    <nav class="lp-nav" aria-label="Разделы страницы"><a href="#loss" data-scroll>Чек потерь</a><a href="#roles" data-scroll>Кабинеты</a><a href="#cmp" data-scroll>Сравнение</a><a href="#price" data-scroll>Цена</a><a href="#/catalog">Каталог мест</a></nav>
+    <a class="btn" href="#/o/home">Открыть демо</a>
   </div></header>
 
-  <section class="lp-hero">
-    <div class="lp-in">
-      <p class="lp-kicker"><span class="dot"></span>Учёт для частных учебных центров Казахстана</p>
+  <section class="lp-hero"><div class="lp-in">
+    <div>
       <h1>Каждый урок посчитан.</h1>
-      <p class="lp-lead">Преподаватель отмечает урок — Sabaq сам списывает занятие с абонемента, показывает долг, сообщает родителю и начисляет зарплату. Без вечерней сверки Excel и Kaspi.</p>
-      <div class="lp-cta"><a class="btn lg" href="#roles" data-scroll>Открыть демо</a><a class="btn lg ghost" href="#/catalog">Свободные места</a></div>
+      <p class="lp-lead">Преподаватель нажимает «Урок проведён». Sabaq списывает занятие с абонемента, пишет родителю остаток, начисляет зарплату и сразу показывает долг. Сделано для частных учебных центров Казахстана: тенге, Kaspi QR, данные на серверах в РК.</p>
+      <div class="lp-cta"><a class="btn lg" href="#/o/home">Войти как владелец</a><a class="btn lg ghost" href="#roles" data-scroll>Выбрать другую роль</a></div>
+      <p class="lp-note">Демо без регистрации: центр IQ Academy в Алматы, 38 учеников, 6 групп и 4 преподавателя. Всё, что вы измените, хранится только в этом браузере.</p>
     </div>
-    <div class="lp-stage"><figure class="lp-shot"><img src="img/dashboard.jpg" alt="Главная владельца в Sabaq: оплаты, долги и уроки, которые нужно отметить" width="1800" height="1125"></figure></div>
-  </section>
-
-  <section class="lp-facts"><div class="lp-in">
-    <div><b>&lt;&nbsp;0,3&nbsp;%</b><span>несписанных уроков — цель пилотов (сейчас в центрах 1–2&nbsp;%)</span></div>
-    <div><b>10&nbsp;секунд</b><span>чтобы отметить урок с телефона — все «пришли» по умолчанию</span></div>
-    <div><b>0&nbsp;споров</b><span>о зарплате: она считается из тех же отметок, что и списания</span></div>
-  </div></section>
-
-  <section class="lp-how" id="how"><div class="lp-in">
-    <h2>Одно нажатие — пять результатов</h2>
-    <p class="lp-sub">Так выглядит урок в Sabaq. Раньше это пять разных мест: тетрадь, Excel, Kaspi, WhatsApp и расчёт зарплаты.</p>
-    <ol class="lp-steps">
-      <li><span class="n">1</span><b>Урок отмечен</b><span>Преподаватель нажимает «Урок проведён» — только отсутствующих надо отметить отдельно.</span></li>
-      <li><span class="n">2</span><b>Абонементы списаны</b><span>Пропуск по уважительной переносится, без причины — по правилу центра.</span></li>
-      <li><span class="n">3</span><b>Долг виден сразу</b><span>Если занятия закончились, владелец видит сумму и шлёт напоминание.</span></li>
-      <li><span class="n">4</span><b>Родитель в курсе</b><span>В кабинете — остаток занятий и оплата через Kaspi QR в два касания.</span></li>
-      <li><span class="n">5</span><b>Зарплата начислена</b><span>Урок × ставка, по каждому преподавателю, с выгрузкой в файл.</span></li>
-    </ol>
-  </div></section>
-
-  <section class="lp-roles" id="roles"><div class="lp-in">
-    <h2>Кабинет для каждого</h2>
-    <p class="lp-sub">Демо-центр «${esc(S.center.name)}», ${esc(S.center.city)}. Пароль не нужен — выберите, кем войти.</p>
-    <div class="lp-grid">
-      <a class="lp-role main" href="#/o/home"><span class="ic">${ic('home', 22)}</span><b>Владелец центра</b><span>Оплаты, долги, расписание, зарплаты и всё, что требует внимания.</span><em>Открыть кабинет ${ic('chev', 14)}</em></a>
-      <a class="lp-role" href="#/t/today"><span class="ic">${ic('teacher', 22)}</span><b>Преподаватель</b><span>Отметка урока, мои занятия, группы и зарплата за месяц.</span><em>Открыть кабинет ${ic('chev', 14)}</em></a>
-      <a class="lp-role" href="#/p/home"><span class="ic">${ic('user', 22)}</span><b>Родитель</b><span>Сколько занятий осталось, расписание и оплата через Kaspi QR.</span><em>Открыть кабинет ${ic('chev', 14)}</em></a>
-      <a class="lp-role" href="#/s/home"><span class="ic">${ic('book', 22)}</span><b>Ученик</b><span>Следующий урок, посещаемость и серия без пропусков.</span><em>Открыть кабинет ${ic('chev', 14)}</em></a>
+    <div class="sheet paper-grid"><span class="hand">Нажмите кнопку на абонементе</span>
+      <div class="ab" id="heroAb">${heroCard()}</div>
+      <div class="fx" id="heroFx" aria-live="polite">${heroFx()}</div>
     </div>
   </div></section>
 
-  <section class="lp-price" id="price"><div class="lp-in">
-    <div><h2>Одна цена, всё включено</h2><p class="lp-sub">Меньше 1&nbsp;% оборота центра — при потерях 2–4&nbsp;% без учёта. Переносим ваш Excel сами и помогаем по вечерам, пока идут занятия.</p></div>
-    <div class="lp-plan"><div class="small muted">Тариф «Рост», до 300 учеников</div><div class="lp-amount">35 000 ₸<span>/ месяц</span></div>
-      <ul><li>Все кабинеты: владелец, преподаватели, родители, ученики</li><li>Kaspi QR, напоминания, зарплата, импорт из Excel</li><li>Данные хранятся в Казахстане</li></ul>
-      <a class="btn lg" href="#roles" data-scroll style="width:100%">Попробовать демо</a><div class="small muted" style="margin-top:10px;text-align:center">Пилот — 14 дней бесплатно</div></div>
+  <section class="lp-sec loss" id="loss"><div class="lp-in">
+    <div>
+      <h2>Тетрадь бесплатная. Потери&nbsp;— нет.</h2>
+      <p class="lp-sub">Урок провели, а с абонемента не списали. Долг забыли. Зарплату посчитали по памяти. Подвиньте ползунки под свой центр, и чек пересчитается.</p>
+      <div class="sliders">
+        ${slider('st', 'Учеников в центре', 30, 400, 10, LOSS_FMT.st)}
+        ${slider('price', 'Средняя цена урока', 1500, 8000, 250, LOSS_FMT.price)}
+        ${slider('miss', 'Уроков не списано', 0, 4, 0.25, LOSS_FMT.miss, 'В центрах без учёта обычно 1–2 %')}
+        ${slider('late', 'Семей тянут с оплатой', 0, 30, 1, LOSS_FMT.late, 'В среднем долг — три урока')}
+      </div>
+    </div>
+    <div class="receipt" id="receipt" aria-live="polite">${lossCalc()}</div>
+  </div></section>
+
+  <section class="lp-sec" id="roles" style="background:var(--bg)"><div class="lp-in">
+    <h2>Четыре кабинета на одних данных</h2>
+    <p class="lp-sub">Пароль не нужен. Отметка, которую вы поставите как преподаватель, сразу видна владельцу и родителю.</p>
+    <div class="roles-list">
+      <a class="rl" href="#/o/home"><h3>Владелец центра</h3><p>Деньги, долги, расписание и зарплаты. Утром видно, что требует внимания.</p><div class="try"><span>Попробуйте</span>отметить забытый урок</div><span class="go">Войти</span></a>
+      <a class="rl" href="#/t/today"><h3>Преподаватель</h3><p>Отметка урока с телефона за 10 секунд: все «пришли» по умолчанию.</p><div class="try"><span>Попробуйте</span>отметить отсутствующего</div><span class="go">Войти</span></a>
+      <a class="rl" href="#/p/home"><h3>Родитель</h3><p>Сколько занятий осталось, что списано и оплата через Kaspi QR.</p><div class="try"><span>Попробуйте</span>продлить абонемент</div><span class="go">Войти</span></a>
+      <a class="rl" href="#/s/home"><h3>Ученик</h3><p>Следующий урок, посещаемость и серия уроков без пропусков.</p><div class="try"><span>Попробуйте</span>найти свою серию</div><span class="go">Войти</span></a>
+      <a class="rl" href="#/catalog"><h3>Каталог мест</h3><p>Родители ищут группу со свободными местами. Места считаются из расписания.</p><div class="try"><span>Попробуйте</span>записаться на пробный</div><span class="go">Открыть</span></a>
+    </div>
+  </div></section>
+
+  <section class="lp-sec" id="cmp"><div class="lp-in">
+    <h2>Что меняется после тетради и Excel</h2>
+    <div class="tbl-wrap"><table class="cmp">
+      <thead><tr><th></th><th>Тетрадь</th><th>Excel</th><th>Sabaq</th></tr></thead>
+      <tbody>
+        <tr><td>Списать занятие</td><td>вручную, если не забыли</td><td>вручную или формулой</td><td>само, после отметки урока</td></tr>
+        <tr><td>Долг родителя</td><td class="no">всплывает в конце месяца</td><td>если таблицу обновили</td><td>сразу, в тенге</td></tr>
+        <tr><td>Оплата</td><td>наличные, перевод на карту</td><td>сверка с выпиской Kaspi</td><td>Kaspi QR, сразу в учёте</td></tr>
+        <tr><td>Зарплата преподавателя</td><td class="no">по памяти</td><td>отдельная таблица</td><td>из тех же отметок</td></tr>
+        <tr><td>Родитель знает остаток</td><td>если позвонит</td><td>если позвонит</td><td>в своём кабинете</td></tr>
+        <tr><td>Стоимость</td><td>0 ₸ и потери</td><td>0 ₸ и вечера администратора</td><td>35 000 ₸ в месяц</td></tr>
+      </tbody></table></div>
+  </div></section>
+
+  <section class="lp-sec price" id="price" style="background:var(--bg)"><div class="lp-in">
+    <div>
+      <h2>Одна цена для центра до 300 учеников</h2>
+      <p class="lp-sub">Меньше 1 % оборота центра. Excel переносим сами, преподавателей учим за одну встречу, пока у них окно между уроками.</p>
+      <div class="price-facts"><div><b>14 дней</b><span>пилот бесплатно</span></div><div><b>100 000 ₸</b><span>внедрение под ключ, один раз</span></div><div><b>Казахстан</b><span>серверы и закон о персональных данных</span></div></div>
+    </div>
+    <div class="plan"><div class="nm">Тариф «Рост»</div><div class="amount">35 000 ₸<span>в месяц</span></div>
+      <ul><li>Кабинеты владельца, преподавателя, родителя и ученика</li><li>Kaspi QR и напоминания в WhatsApp</li><li>Зарплата из посещаемости, выгрузка в Excel</li><li>Каталог свободных мест для набора</li></ul>
+      <a class="btn lg" href="#/o/home">Открыть демо-центр</a><div class="fine">Без карты и договора: демо работает прямо в браузере</div></div>
   </div></section>
 
   <footer class="lp-foot"><div class="lp-in">
-    <span class="brand"><img class="mk" src="icons/mark.svg" alt=""><span>© 2026 Sabaq · Алматы</span></span>
-    <span class="muted">Учебный MVP · данные демонстрационные и хранятся в этом браузере</span>
+    <span class="brand"><img class="mk" src="icons/mark.svg" alt=""><span>© 2026 Sabaq, Алматы</span></span>
+    <span class="muted">Учебный MVP, МУИТ. Данные демонстрационные.</span>
     <button class="btn ghost sm" data-act="reset">${ic('reset', 14)}Сбросить демо</button>
   </div></footer>
 </div>`);
@@ -295,7 +388,7 @@ const AVA = (name, cls = '') => `<span class="av pic ${cls}" title="${esc(name)}
 const ORG_LOGO = `<svg class="orglogo" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#F0642D"/><path d="M9 13.5c4-1.6 7.4-1.2 11 1.2v15c-3.6-2.4-7-2.8-11-1.2z" fill="#fff"/><path d="M31 13.5c-4-1.6-7.4-1.2-11 1.2v15c3.6-2.4 7-2.8 11-1.2z" fill="#FFD9C7"/><circle cx="20" cy="9.5" r="2.4" fill="#fff"/></svg>`;
 /* ------------------------------------------------------------------ owner shell */
 const ROLE = {
-  o: { base: '#/o/', who: () => ['Ерлан Касенов', 'Владелец'], nav: () => [['home', 'home', 'Главная', unmarked().length + S.leads.filter(l => l.status === 'new').length], ['students', 'users', 'Ученики'], ['schedule', 'cal', 'Расписание'], ['finance', 'wallet', 'Финансы'], ['catalog', 'store', 'Каталог']] },
+  o: { base: '#/o/', who: () => ['Ерлан Касенов', 'Владелец'], nav: () => [['home', 'home', 'Главная', unmarked().length], ['students', 'users', 'Ученики'], ['schedule', 'cal', 'Расписание'], ['finance', 'wallet', 'Финансы'], ['analytics', 'chart', 'Аналитика'], ['catalog', 'store', 'Заявки и каталог', S.leads.filter(l => l.status === 'new').length]] },
   t: { base: '#/t/', who: () => [TCH(teacherId).name, 'Преподаватель'], nav: () => [['today', 'check', 'Отметить урок', tOpen().length], ['lessons', 'cal', 'Мои занятия'], ['groups', 'users', 'Мои группы'], ['pay', 'wallet', 'Зарплата'], ['profile', 'user', 'Профиль']] },
   p: { base: '#/p/', who: () => [STU(childId).parent, 'Родитель'], nav: () => [['home', 'home', 'Главная'], ['schedule', 'cal', 'Расписание'], ['payments', 'wallet', 'Оплаты', debt(childId) ? '!' : 0], ['profile', 'user', 'Профиль']] },
   s: { base: '#/s/', who: () => [STU(childId).name, 'Ученик'], nav: () => [['home', 'home', 'Главная'], ['schedule', 'cal', 'Расписание'], ['attendance', 'book', 'Посещаемость'], ['profile', 'user', 'Профиль']] },
@@ -307,7 +400,7 @@ function shell(active, body, role = 'o') {
   const title = (nav.find(n => n[0] === active) || [0, 0, ''])[2];
   return `<div class="shell"><aside class="side">
     <div class="logo brand">${MK}<img src="img/logo_sabaq.png" alt="Sabaq"></div>
-    <div class="org"><span class="sq img">${ORG_LOGO}</span><div><b>${esc(S.center.name)}</b><span>${esc(S.center.city)} · ${role === 'o' ? S.students.length + ' учеников' : meSub.toLowerCase()}</span></div></div>
+    <div class="org"><span class="sq">${ORG_LOGO}</span><div><b>${esc(S.center.name)}</b><span>${esc(S.center.city)} · ${role === 'o' ? S.students.length + ' учеников' : meSub.toLowerCase()}</span></div></div>
     <nav class="nav" aria-label="Разделы">${nav.map(([k, i, t, b]) => `<a href="${R.base}${k}" class="${active === k ? 'on' : ''}"${active === k ? ' aria-current="page"' : ''}>${ic(i)}<span>${t}</span>${b ? `<span class="badge">${b}</span>` : ''}</a>`).join('')}
       <div class="cap alt">Демо: другие роли</div>${OTHER.filter(o => o[0] !== role).map(o => `<a class="alt" href="${o[1]}">${ic(o[2])}<span>${o[3]}</span></a>`).join('')}</nav>
     <div class="bottom"><div class="me">${AVA(meName)}<div><b>${esc(meName)}</b><span>${esc(meSub)}</span></div><a href="#/" class="btn ghost sm" style="margin-left:auto" aria-label="Выйти">${ic('out', 14)}</a></div></div>
@@ -322,7 +415,7 @@ const balPill = b => b < 0 ? `<span class="pill bad">долг ${Math.abs(b)}</sp
 
 /* dashboard */
 route(/^\/o\/home$/, () => {
-  const pays = S.payments.filter(p => p.method !== 'import' && inMonth(p.date));
+  const pays = S.payments.filter(p => p.amount > 0 && inMonth(p.date));
   const paid = pays.reduce((a, p) => a + p.amount, 0);
   const debtors = S.students.map(s => ({ s, d: debt(s.id) })).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
   const totalDebt = debtors.reduce((a, x) => a + x.d, 0);
@@ -331,25 +424,25 @@ route(/^\/o\/home$/, () => {
   const low = S.students.filter(s => { const b = balance(s.id); return b >= 0 && b <= 1; });
   // payments per week, last 6 weeks
   const mon = addDays(TODAY, -((TODAY.getDay() + 6) % 7));
-  const weeks = [...Array(4)].map((_, i) => { const a = addDays(mon, (i - 3) * 7), b = addDays(a, 7); return { a, sum: S.payments.filter(p => p.method !== 'import' && p.date >= iso(a) && p.date < iso(b)).reduce((x, p) => x + p.amount, 0) }; });
+  const weeks = [...Array(4)].map((_, i) => { const a = addDays(mon, (i - 3) * 7), b = addDays(a, 7); return { a, sum: S.payments.filter(p => p.amount > 0 && p.date >= iso(a) && p.date < iso(b)).reduce((x, p) => x + p.amount, 0) }; });
   const mx = Math.max(...weeks.map(w => w.sum), 1);
   const attn = [
-    ...um.map(l => `<div><span class="i bad">${ic('clock', 16)}</span><div><b>Урок не отмечен</b><div class="small muted">${esc(G(l.gid).name)} · ${rel(l.date)}, ${l.start} · ${esc(TCH(G(l.gid).teacherId).name)}</div></div><button class="btn sm" data-act="mark" data-id="${l.id}">Отметить</button></div>`),
-    ...leads.map(l => `<div><span class="i ok">${ic('store', 16)}</span><div><b>Заявка на пробный урок</b><div class="small muted">${esc(l.name)} · ${esc(G(l.gid).name)} · ${esc(l.phone)}</div></div><button class="btn sm ghost" data-act="lead-done" data-id="${l.id}">Связались</button></div>`),
-    ...debtors.slice(0, 3).map(x => `<div><span class="i warn">${ic('coins', 16)}</span><div><b>${esc(x.s.name)}: долг ${money(x.d)}</b><div class="small muted">${esc(x.s.parent)} · ${esc(G(x.s.gid).name)}</div></div><button class="btn sm ghost" data-act="remind" data-id="${x.s.id}">Напомнить</button></div>`),
+    ...um.map(l => `<div><span class="i bad"></span><div><b>Урок не отмечен</b><div class="small muted">${esc(G(l.gid).name)} · ${rel(l.date)}, ${l.start} · ${esc(TCH(G(l.gid).teacherId).name)}</div></div><button class="btn sm" data-act="mark" data-id="${l.id}">Отметить</button></div>`),
+    ...leads.map(l => `<div><span class="i ok"></span><div><b>Заявка на пробный урок</b><div class="small muted">${esc(l.name)} · ${esc(G(l.gid).name)} · ${esc(l.phone)}</div></div><div class="acts"><button class="btn sm" data-act="convert" data-id="${l.id}">Записать в группу</button></div></div>`),
+    ...debtors.slice(0, 3).map(x => `<div><span class="i warn"></span><div><b><a href="#/o/s/${x.s.id}" style="color:inherit">${esc(x.s.name)}</a>: долг ${money(x.d)}</b><div class="small muted">${esc(x.s.parent)} · ${esc(G(x.s.gid).name)}</div></div><button class="btn sm ghost" data-act="remind" data-id="${x.s.id}">Напомнить</button></div>`),
   ];
   return shell('home', `${head(`Добрый день`, `${DOWF[TODAY.getDay()]}, ${TODAY.getDate()} ${MONTHS[TODAY.getMonth()]} · ${esc(S.center.name)}`, `<a class="btn ghost" href="#/o/schedule">${ic('cal', 18)}Расписание</a><button class="btn" data-act="add-student">${ic('plus', 18)}Ученик</button>`)}
   <div class="strip">
-    <div class="hl"><div class="v num">${money(paid)}</div><div class="l">оплаты за ${MONTHS1[TODAY.getMonth()]}</div></div>
+    <div class="hl"><div class="v num">${money(paid)}</div><div class="l">оплаты за ${MONTHS1[TODAY.getMonth()]}</div><div class="hint">${pays.filter(p => p.method === 'kaspi').length} из ${pays.length} через Kaspi QR</div></div>
     <div><div class="v num ${totalDebt ? 'red' : ''}">${money(totalDebt)}</div><div class="l">долги родителей · ${debtors.length} ${plural(debtors.length, 'ученик', 'ученика', 'учеников')}</div></div>
     <div><div class="v num">${Math.round(filled / seats * 100)}%</div><div class="l">заполнены группы · ${filled} из ${seats} мест</div></div>
-    <div><div class="v num ${um.length ? 'red' : 'teal'}">${um.length}</div><div class="l">неотмеченных уроков${um.length ? '' : ' — всё списано'}</div></div>
+    <div><div class="v num ${um.length ? 'red' : 'teal'}">${um.length}</div><div class="l">неотмеченных уроков</div><div class="hint">${um.length ? 'деньги не списаны, зарплата не начислена' : 'всё списано'}</div></div>
   </div>
   <div class="cols">
-    <section class="panel"><h2>Требует внимания</h2>${attn.length ? `<div class="attn">${attn.join('')}</div>` : `<div class="empty">Всё отмечено и оплачено. Хороший день.</div>`}</section>
+    <section class="panel"><h2>Требует внимания${debtors.length > 3 ? `<a class="act small" href="#/o/finance">Все должники: ${debtors.length}</a>` : ''}</h2>${attn.length ? `<div class="attn">${attn.join('')}</div>` : `<div class="empty paper-grid">Всё отмечено и оплачено. Можно заняться набором.</div>`}</section>
     <div class="stack">
       <section class="panel"><h2>Оплаты по неделям</h2><div class="bars">${weeks.map((w, i) => `<div class="b ${i === 3 ? 'now' : ''}"><em>${w.sum ? Math.round(w.sum / 1000) + 'K' : '—'}</em><i style="height:${Math.max(2, w.sum / mx * 110)}px"></i><span>${w.a.getDate()}.${pad(w.a.getMonth() + 1)}</span></div>`).join('')}</div></section>
-      <section class="panel"><h2>Группы</h2><div class="occ">${S.groups.map(g => { const n = groupStudents(g.id).length; return `<div class="o"><span>${esc(g.name)}</span><span class="muted num">${n}/${g.capacity}</span><div class="track"><i style="width:${n / g.capacity * 100}%"></i></div></div>`; }).join('')}</div></section>
+      <section class="panel"><h2>Группы</h2><div class="occ">${S.groups.map(g => { const n = groupStudents(g.id).length; return `<div class="o"><span>${esc(g.name)}</span><span class="muted num">${n}/${g.capacity}</span><div class="track"><i class="${n / g.capacity < .6 ? 'lo' : ''}" style="width:${n / g.capacity * 100}%"></i></div></div>`; }).join('')}</div></section>
       ${low.length ? `<section class="panel"><h2>Абонемент заканчивается</h2><div class="small muted" style="margin:-8px 0 10px">Осталось 0–1 занятие — родителю пора продлить</div>${low.slice(0, 5).map(s => `<div class="row" style="justify-content:space-between;padding:6px 0">${who(s.name, esc(G(s.gid).name))}${balPill(balance(s.id))}</div>`).join('')}</section>` : ''}
     </div>
   </div>`);
@@ -375,8 +468,7 @@ route(/^\/o\/students$/, () => {
 route(/^\/o\/s\/(\w+)$/, id => {
   const s = STU(id); if (!s) return shell('students', `<div class="empty">Ученик не найден. <a href="#/o/students">К списку</a></div>`);
   const g = G(s.gid), b = balance(id), rows = ledger(id).reverse();
-  const n = Math.max(g.pkgLessons, b);
-  const pips = [...Array(Math.min(n, 24))].map((_, i) => `<i class="${i < b ? 'left' : ''}"></i>`).join('') + (b < 0 ? [...Array(Math.min(-b, 12))].map(() => '<i class="debt"></i>').join('') : '');
+  if (b < 0) tourDone('debt');
   const held = rows.filter(r => r.kind === 'lesson'); const present = held.filter(r => r.m === 'p').length;
   return shell('students', `<a href="#/o/students" class="btn ghost sm" style="margin-bottom:16px">${ic('back', 16)}Ученики</a>
   ${head(esc(s.name), `${esc(g.name)} · ${esc(TCH(g.teacherId).name)} · с ${fdate(s.since)}`, `<button class="btn ghost" data-act="remind" data-id="${id}">${ic('send', 18)}Напомнить родителю</button><button class="btn teal" data-act="pay" data-id="${id}">${ic('coins', 18)}Принять оплату</button>`)}
@@ -384,11 +476,11 @@ route(/^\/o\/s\/(\w+)$/, id => {
     <div class="stack">
       <section class="panel"><h2>Абонемент</h2>
         <div class="balance"><span class="big num ${b < 0 ? 'red' : ''}">${b}</span><span class="muted">${b < 0 ? `${plural(-b, 'занятие', 'занятия', 'занятий')} в долг · ${money(debt(id))}` : `${plural(b, 'занятие осталось', 'занятия осталось', 'занятий осталось')}`}</span></div>
-        <div class="pips" aria-hidden="true">${pips}</div>
+        ${abCells(b, g.pkgLessons)}
         <p class="small muted" style="margin-top:14px">Пакет: ${lessonsWord(g.pkgLessons)} за ${money(g.pkgPrice)} (${money(perLesson(g))} за урок). ${S.policy.chargeAbsent ? 'Пропуск без уважительной причины списывается.' : 'Пропуски не списываются.'}</p>
       </section>
       <section class="panel"><h2>История</h2><div class="hist">${rows.slice(0, 30).map(r => r.kind === 'pay'
-        ? `<div><span class="small muted">${fdate(r.date)}</span><span>${r.p.method === 'import' ? 'Перенос остатка из Excel' : `Оплата ${r.p.method === 'kaspi' ? 'Kaspi QR' : 'наличными'} · ${money(r.p.amount)}`}</span><b class="teal num">${r.p.lessons >= 0 ? '+' : ''}${r.p.lessons}</b></div>`
+        ? `<div><span class="small muted">${fdate(r.date)}</span><span>${r.p.method === 'trial' ? 'Пробный урок, бесплатно' : r.p.method === 'import' ? 'Перенос остатка из Excel' : `Оплата ${r.p.method === 'kaspi' ? 'Kaspi QR' : 'наличными'} · ${money(r.p.amount)}`}</span><b class="teal num">${r.p.lessons >= 0 ? '+' : ''}${r.p.lessons}</b></div>`
         : `<div><span class="small muted">${fdate(r.date)}</span><span>${r.m === 'p' ? 'Был на уроке' : r.m === 'a' ? 'Пропуск без причины' : 'Пропуск по уважительной'}</span><b class="num ${charges(r.m) ? '' : 'muted'}">${charges(r.m) ? '−1' : '0'}</b></div>`).join('')}</div></section>
     </div>
     <div class="stack">
@@ -403,8 +495,9 @@ let weekOffset = 0;
 route(/^\/o\/schedule$/, () => {
   const mon = addDays(TODAY, -((TODAY.getDay() + 6) % 7) + weekOffset * 7);
   const days = [...Array(6)].map((_, i) => addDays(mon, i));
-  const H0 = 9 * 60, H1 = 21 * 60, PX = 0.9; const height = (H1 - H0) * PX;
-  const hours = []; for (let h = 9; h <= 20; h++) hours.push(h);
+  const wk = S.lessons.filter(l => l.date >= iso(days[0]) && l.date <= iso(days[5]));
+  const H0 = Math.min(15 * 60, ...wk.map(l => Math.floor(mins(l.start) / 60) * 60)), H1 = 21 * 60, PX = 1.15; const height = (H1 - H0) * PX;
+  const hours = []; for (let h = H0 / 60; h < 21; h++) hours.push(h);
   const cols = days.map(d => {
     const ds = iso(d);
     const ls = S.lessons.filter(l => l.date === ds).sort((a, b) => mins(a.start) - mins(b.start));
@@ -412,20 +505,22 @@ route(/^\/o\/schedule$/, () => {
     const ends = []; ls.forEach(l => { let k = ends.findIndex(e => e <= mins(l.start)); if (k < 0) k = ends.length; ends[k] = mins(l.start) + l.dur; l._lane = k; });
     ls.forEach(l => { l._n = 1 + Math.max(...ls.filter(o => mins(o.start) < mins(l.start) + l.dur && mins(l.start) < mins(o.start) + o.dur).map(o => o._lane)); });
     const um = unmarked();
-    return `<div class="tc" style="height:${height}px">${hours.map(h => `<div class="hl" style="top:${(h * 60 - H0) * PX}px"></div>`).join('')}
-      ${ls.map(l => { const g = G(l.gid); const miss = um.includes(l); const w = 100 / l._n; return `<button class="lesson ${l.status === 'held' ? 'held' : ''} ${miss ? 'miss' : ''}" style="top:${(mins(l.start) - H0) * PX}px;height:${l.dur * PX - 3}px;left:calc(${l._lane * w}% + 4px);width:calc(${w}% - 8px);right:auto" data-act="mark" data-id="${l.id}" title="${esc(g.name)}, ${esc(ROOM(g.roomId).name)}, ${esc(TCH(g.teacherId).name)}"><b>${esc(g.name)}</b>${l.start}–${hhmm(mins(l.start) + l.dur)}<br>${esc(TCH(g.teacherId).name.split(' ')[0])}</button>`; }).join('')}</div>`;
+    return `<div class="tc ${ds === T ? 'today' : ''}" style="height:${height}px">${hours.map(h => `<div class="hl" style="top:${(h * 60 - H0) * PX}px"></div>`).join('')}
+      ${ls.map(l => { const g = G(l.gid); const miss = um.includes(l); const w = 100 / l._n; return `<button class="lesson ${l.status === 'held' ? 'held' : ''} ${l.status === 'cancelled' ? 'cx' : ''} ${miss ? 'miss' : ''}" style="top:${(mins(l.start) - H0) * PX}px;height:${l.dur * PX - 3}px;left:calc(${l._lane * w}% + 4px);width:calc(${w}% - 8px);right:auto" data-act="mark" data-id="${l.id}" title="${esc(g.name)}, ${esc(ROOM(g.roomId).name)}, ${esc(TCH(g.teacherId).name)}"><b>${esc(g.name)}</b><span class="t">${l.start}–${hhmm(mins(l.start) + l.dur)} · ${esc(TCH(g.teacherId).name.split(' ')[0])}</span></button>`; }).join('')}</div>`;
   });
+  after.push(() => { const w = $('.week'); if (w && matchMedia('(max-width: 860px)').matches) w.scrollTop = Math.max(0, (14 * 60 - H0) * PX); });
   return shell('schedule', `${head('Расписание', `${days[0].getDate()} ${MONTHS[days[0].getMonth()]} — ${days[5].getDate()} ${MONTHS[days[5].getMonth()]}`, `<button class="btn ghost" data-act="week" data-d="-1" aria-label="Прошлая неделя">${ic('back', 18)}</button><button class="btn ghost" data-act="week" data-d="0">Эта неделя</button><button class="btn ghost" data-act="week" data-d="1" aria-label="Следующая неделя">${ic('chev', 18)}</button><button class="btn" data-act="add-group">${ic('plus', 18)}Группа</button>`)}
   <div class="week">
     <div class="dh"></div>${days.map(d => `<div class="dh ${iso(d) === T ? 'today' : ''}">${DOWF[d.getDay()]}<span>${d.getDate()} ${MONTHS[d.getMonth()]}</span></div>`).join('')}
     <div class="hours" style="height:${height}px">${hours.map(h => `<div style="top:${Math.max(2, (h * 60 - H0) * PX - 7)}px">${h}:00</div>`).join('')}</div>${cols.join('')}
   </div>
-  <div class="legend"><span><i style="background:var(--tealbg);border-left:3px solid var(--teal)"></i>запланирован</span><span><i style="background:#EEF2F6"></i>проведён и списан</span><span><i style="background:var(--redbg)"></i>прошёл, но не отмечен</span><span>Нажмите на урок, чтобы отметить посещаемость. Sabaq не даст поставить преподавателя или аудиторию в два места сразу.</span></div>`);
+  <div class="legend"><span><i style="background:var(--tealbg);border-left:3px solid var(--teal)"></i>запланирован</span><span><i style="background:#EEF2F5;border-left:3px solid #AAB6C2"></i>проведён и списан</span><span><i style="background:var(--redbg);border-left:3px solid var(--red)"></i>прошёл, но не отмечен</span><span><i style="background:repeating-linear-gradient(135deg,#F4F6F8 0 3px,#E3E8EC 3px 6px)"></i>отменён</span></div>
+  <p class="small muted" style="margin-top:8px">Нажмите на прошедший урок, чтобы отметить посещаемость, на будущий — чтобы отменить. Sabaq не даст поставить преподавателя или аудиторию в два места сразу.</p>`);
 });
 
 /* finance */
 route(/^\/o\/finance$/, () => {
-  const pays = S.payments.filter(p => p.method !== 'import').sort((a, b) => b.date.localeCompare(a.date));
+  const pays = S.payments.filter(p => p.amount > 0).sort((a, b) => b.date.localeCompare(a.date));
   const month = pays.filter(p => inMonth(p.date));
   const kaspi = month.filter(p => p.method === 'kaspi').reduce((a, p) => a + p.amount, 0), cash = month.filter(p => p.method === 'cash').reduce((a, p) => a + p.amount, 0);
   const earned = S.lessons.filter(l => l.status === 'held' && inMonth(l.date)).reduce((a, l) => a + Object.values(l.marks).filter(charges).length * perLesson(G(l.gid)), 0);
@@ -448,10 +543,67 @@ route(/^\/o\/finance$/, () => {
       </tbody></table></div></section>
     </div>
     <div class="stack">
-      <section class="panel"><h2>Должники</h2>${debtors.length ? debtors.map(x => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid var(--line2)"><a href="#/o/s/${x.s.id}" style="color:inherit;text-decoration:none">${who(x.s.name, `${lessonsWord(-x.b)} в долг`)}</a><div class="row"><b class="red num">${money(x.d)}</b><button class="btn sm ghost" data-act="remind" data-id="${x.s.id}">Напомнить</button></div></div>`).join('') : `<div class="empty">Долгов нет.</div>`}</section>
+      <section class="panel"><h2>Должники${debtors.length ? `<button class="btn sm ghost act" data-act="remind-all">${ic('send', 15)}Напомнить всем</button>` : ''}</h2>${debtors.length ? debtors.map(x => `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid var(--line2)"><a href="#/o/s/${x.s.id}" style="color:inherit;text-decoration:none">${who(x.s.name, `${lessonsWord(-x.b)} в долг`)}</a><div class="row"><b class="red num">${money(x.d)}</b><button class="btn sm ghost" data-act="remind" data-id="${x.s.id}">Напомнить</button></div></div>`).join('') : `<div class="empty">Долгов нет.</div>`}</section>
       <section class="panel"><h2>Правило абонемента</h2>
         <label class="row" style="justify-content:space-between;cursor:pointer;flex-wrap:nowrap"><span style="flex:1">Списывать занятие за пропуск без уважительной причины</span><input type="checkbox" data-input="policy" ${S.policy.chargeAbsent ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--teal)"></label>
         <p class="small muted" style="margin-top:8px">Пропуск по уважительной причине всегда переносится. Правило сразу пересчитывает остатки всех учеников.</p></section>
+    </div>
+  </div>`);
+});
+
+/* owner: analytics — the product metric, renewals and the centre's own month */
+const since30 = iso(addDays(TODAY, -30));
+function earnedBetween(a, b) { return S.lessons.filter(l => l.status === 'held' && l.date >= a && l.date < b).reduce((x, l) => x + Object.values(l.marks).filter(charges).length * perLesson(G(l.gid)), 0); }
+function ring(pct, size = 120) {
+  const r = size / 2 - 9, c = 2 * Math.PI * r;
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${pct.toFixed(1)} %"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--line2)" stroke-width="12"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--teal)" stroke-width="12" stroke-dasharray="${c * pct / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+    <text x="50%" y="52%" text-anchor="middle" dominant-baseline="middle" style="font-size:22px;font-weight:600;fill:var(--text)">${pct.toFixed(1).replace('.', ',')}%</text></svg>`;
+}
+route(/^\/o\/analytics$/, () => {
+  tourDone('analytics');
+  const past = S.lessons.filter(l => l.date >= since30 && l.date <= T && l.status !== 'cancelled' && (l.status === 'held' || unmarked().includes(l)));
+  const held = past.filter(l => l.status === 'held');
+  const ns = past.length ? held.length / past.length * 100 : 100;
+  const marks = held.flatMap(l => Object.values(l.marks)); const attPct = marks.length ? Math.round(marks.filter(m => m === 'p').length / marks.length * 100) : 0;
+  const debtors = S.students.filter(s => balance(s.id) < 0).length; const onTime = Math.round((S.students.length - debtors) / S.students.length * 100);
+  const earned = earnedBetween(since30, iso(addDays(TODAY, 1)));
+  const lessons30 = held.length, payroll30 = held.reduce((a, l) => a + TCH(G(l.gid).teacherId).rate, 0);
+  // weekly: paid vs earned, 8 weeks
+  const mon = addDays(TODAY, -((TODAY.getDay() + 6) % 7));
+  const W = [...Array(8)].map((_, i) => { const a = addDays(mon, (i - 7) * 7), b = addDays(a, 7); return { a, paid: S.payments.filter(p => p.amount > 0 && p.date >= iso(a) && p.date < iso(b)).reduce((x, p) => x + p.amount, 0), earned: earnedBetween(iso(a), iso(b)) }; }).filter(w => w.paid || w.earned);
+  const mx = Math.max(...W.map(w => Math.max(w.paid, w.earned)), 1), cw = 640, ch = 200, bw = (cw - 40) / Math.max(W.length, 1);
+  const chart = `<svg class="chart" viewBox="0 0 ${cw} ${ch + 30}" role="img" aria-label="Оплачено и списано по неделям">
+    ${[0, .5, 1].map(f => `<line x1="40" x2="${cw}" y1="${ch - f * (ch - 20)}" y2="${ch - f * (ch - 20)}" stroke="var(--line2)"/><text x="34" y="${ch - f * (ch - 20) + 4}" text-anchor="end">${Math.round(mx * f / 1000)}K</text>`).join('')}
+    ${W.map((w, i) => { const x = 40 + i * bw + bw * .18, w1 = bw * .3; const h1 = w.paid / mx * (ch - 20), h2 = w.earned / mx * (ch - 20);
+      return `<rect x="${x}" y="${ch - h1}" width="${w1}" height="${h1}" fill="var(--brand)" rx="2"><title>Оплачено ${money(w.paid)}</title></rect><rect x="${x + w1 + 3}" y="${ch - h2}" width="${w1}" height="${h2}" fill="var(--teal)" rx="2"><title>Списано ${money(w.earned)}</title></rect><text x="${x + w1}" y="${ch + 18}" text-anchor="middle">${w.a.getDate()}.${pad(w.a.getMonth() + 1)}</text>`; }).join('')}</svg>`;
+  const gAtt = S.groups.map(g => { const ls = held.filter(l => l.gid === g.id), m = ls.flatMap(l => Object.values(l.marks)); return { g, pct: m.length ? Math.round(m.filter(x => x === 'p').length / m.length * 100) : 0 }; }).sort((a, b) => b.pct - a.pct);
+  const leads = S.leads.length, conv = S.leads.filter(l => l.status === 'student').length;
+  const profit = earned - payroll30 - S.fixed - 35000, top = Math.max(earned, 1);
+  const wfRow = (label, v, cls, from, w) => `<div><span>${label}</span><div class="bar"><i class="${cls}" style="left:${from / top * 100}%;width:${Math.max(.4, w / top * 100)}%"></i></div><b class="num ${v < 0 ? 'red' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></div>`;
+  let cur = earned;
+  const wf = [wfRow('Списано уроками', earned, '', 0, earned)];
+  [['Зарплата преподавателей', payroll30], [`Аренда и прочее <input class="inline-num" data-input="fixed" type="number" step="10000" min="0" value="${S.fixed}" aria-label="Аренда и прочие расходы, ₸">`, S.fixed], ['Sabaq «Рост»', 35000]].forEach(([l, v]) => { cur -= v; wf.push(wfRow(l, -v, 'neg', Math.max(0, cur), Math.min(v, cur + v))); });
+  return shell('analytics', `${head('Аналитика', 'Последние 30 дней · считается из тех же отметок и оплат, что и всё остальное')}
+  <div class="strip">
+    <div class="hl"><div class="v num">${ns.toFixed(1).replace('.', ',')}%</div><div class="l">уроков списано</div><div class="hint">главная метрика Sabaq</div></div>
+    <div><div class="v num">${attPct}%</div><div class="l">средняя посещаемость</div><div class="hint">${marks.length} отметок</div></div>
+    <div><div class="v num ${onTime < 85 ? 'red' : ''}">${onTime}%</div><div class="l">семей платят вовремя</div><div class="hint">${debtors} ${plural(debtors, 'ученик', 'ученика', 'учеников')} в долг</div></div>
+    <div><div class="v num">${money(earned / S.students.length)}</div><div class="l">выручка на ученика</div><div class="hint">за 30 дней</div></div>
+  </div>
+  <div class="cols">
+    <section class="panel"><h2>Оплачено и списано по неделям</h2><p class="lead2">Тёмные — деньги, которые пришли. Бирюзовые — занятия, которые центр отработал. Разница — предоплата в абонементах.</p>${chart}</section>
+    <section class="panel"><h2>Главная метрика</h2><div class="ns">${ring(ns)}<p>Доля прошедших уроков, которые списаны с абонемента. Каждый неотмеченный урок — это деньги, которые центр не посчитал. Цель пилотов — выше 99,7 %, в центрах на тетради сейчас 98–99 %.</p></div>
+      ${ns < 100 ? `<a class="btn ghost sm" style="margin-top:14px" href="#/o/home">Отметить оставшиеся</a>` : ''}</section>
+  </div>
+  <div class="cols" style="margin-top:18px">
+    <section class="panel"><h2>Экономика центра за 30 дней</h2><p class="lead2">Сколько остаётся центру после зарплат, аренды и подписки. Аренду можно поменять прямо в строке.</p>
+      <div class="wf">${wf.join('')}<div class="tot"><span>Остаётся центру</span><div class="bar"><i class="res ${profit < 0 ? 'bad' : ''}" style="left:0;width:${Math.max(.4, Math.abs(profit) / top * 100)}%"></i></div><b class="num ${profit < 0 ? 'red' : 'teal'}">${profit < 0 ? '−' : ''}${money(Math.abs(profit))}</b></div></div>
+      <p class="small muted" style="margin-top:12px">${lessons30} ${plural(lessons30, 'урок', 'урока', 'уроков')} проведено. Подписка Sabaq — ${(35000 / Math.max(earned, 1) * 100).toFixed(1).replace('.', ',')} % выручки центра.</p></section>
+    <div class="stack">
+      <section class="panel"><h2>Посещаемость по группам</h2><div class="occ">${gAtt.map(x => `<div class="o"><span>${esc(x.g.name)}</span><span class="muted num">${x.pct}%</span><div class="track"><i class="${x.pct < 80 ? 'lo' : ''}" style="width:${x.pct}%"></i></div></div>`).join('')}</div></section>
+      <section class="panel"><h2>Набор через каталог</h2><div class="balance"><span class="big num" style="font-size:44px">${conv}</span><span class="muted">${plural(conv, 'ученик записан', 'ученика записаны', 'учеников записаны')} из ${leads} ${plural(leads, 'заявки', 'заявок', 'заявок')}</span></div>
+        <p class="small muted" style="margin-top:10px">Каталог показывает только группы со свободными местами — заявки не приходят в набранные группы.</p></section>
     </div>
   </div>`);
 });
@@ -464,7 +616,7 @@ route(/^\/o\/catalog$/, () => {
     <section class="panel"><h2>Что видят родители</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Группа</th><th>Дни</th><th class="r">Свободно</th></tr></thead><tbody>
       ${S.groups.map(g => { const free = g.capacity - groupStudents(g.id).length; return `<tr><td>${esc(g.name)}<div class="small muted">${esc(g.age)} · ${money(perLesson(g))} за урок</div></td><td>${g.slots.map(s => DOW[s.dow]).join(', ')} ${g.slots[0].start}</td><td class="r">${free > 0 ? `<span class="pill ok">${free} ${plural(free, 'место', 'места', 'мест')}</span>` : '<span class="pill n">мест нет</span>'}</td></tr>`; }).join('')}
     </tbody></table></div></section>
-    <section class="panel"><h2>Заявки на пробный урок</h2>${leads.length ? leads.map(l => `<div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--line2)">${who(l.name, `${esc(G(l.gid).name)} · ${esc(l.phone)} · ${rel(l.date)}`)}${l.status === 'new' ? `<button class="btn sm" data-act="lead-done" data-id="${l.id}">Связались</button>` : '<span class="pill n">обработана</span>'}</div>`).join('') : '<div class="empty">Пока заявок нет. Они появятся, когда родители запишутся в каталоге.</div>'}</section>
+    <section class="panel"><h2>Заявки на пробный урок</h2>${leads.length ? leads.map(l => `<div class="row" style="justify-content:space-between;padding:10px 0;border-top:1px solid var(--line2)">${who(l.name, `${esc(G(l.gid).name)} · ${esc(l.phone)} · ${rel(l.date)}`)}${l.status === 'new' ? `<div class="row"><button class="btn sm ghost" data-act="lead-done" data-id="${l.id}">Отказ</button><button class="btn sm" data-act="convert" data-id="${l.id}">Записать в группу</button></div>` : l.status === 'student' ? '<span class="pill ok">стал учеником</span>' : '<span class="pill n">закрыта</span>'}</div>`).join('') : '<div class="empty">Пока заявок нет. Они появятся, когда родители запишутся в каталоге.</div>'}</section>
   </div>`);
 });
 
@@ -484,7 +636,7 @@ function commitMarks(l, draft) {
   const intoDebt = studs.filter(s => balance(s.id) < 0 && before[s.id] >= 0 || (balance(s.id) < 0 && balance(s.id) < before[s.id]));
   const lastOne = studs.filter(s => balance(s.id) === 0 && before[s.id] > 0);
   S.sent.push({ lid: l.id, date: T, n: studs.length });
-  save();
+  save(); tourDone('mark');
   const steps = [
     ['check', '', `Урок отмечен`, `${came} из ${studs.length} пришли`],
     ['book', '', `Списано с абонементов`, `−${charged} ${plural(charged, 'занятие', 'занятия', 'занятий')}`],
@@ -497,12 +649,12 @@ function commitMarks(l, draft) {
 }
 
 /* ------------------------------------------------------------------ cabinets: teacher, parent, student */
-let teacherId = 't1', teacherLesson = null, teacherDraft = {}, teacherDone = null, childId = 's1', payMonth = 0;
+let teacherId = 't1', teacherPicked = false, teacherLesson = null, teacherDraft = {}, teacherDone = null, childId = 's1', payMonth = 0;
 const TPHONE = { t1: '+7 701 214 55 10', t2: '+7 707 388 12 04', t3: '+7 747 509 33 61', t4: '+7 777 120 48 92' };
 const tLessons = () => S.lessons.filter(l => G(l.gid).teacherId === teacherId);
 const tOpen = () => tLessons().filter(l => l.status === 'planned' && l.date <= T);
 const byTime = (a, b) => (a.date + a.start).localeCompare(b.date + b.start);
-const statusPill = l => l.status === 'held' ? '<span class="pill ok">проведён</span>' : unmarked().includes(l) ? '<span class="pill bad">не отмечен</span>' : l.date === T ? '<span class="pill warn">сегодня</span>' : '<span class="pill n">запланирован</span>';
+const statusPill = l => l.status === 'cancelled' ? '<span class="pill x">отменён</span>' : l.status === 'held' ? '<span class="pill ok">проведён</span>' : unmarked().includes(l) ? '<span class="pill bad">не отмечен</span>' : l.date === T ? '<span class="pill warn">сегодня</span>' : '<span class="pill n">запланирован</span>';
 function attendance(sid) { const s = STU(sid); const held = S.lessons.filter(l => l.gid === s.gid && l.status === 'held' && l.marks[sid]); const p = held.filter(l => l.marks[sid] === 'p').length; return { held, p, pct: held.length ? Math.round(p / held.length * 100) : 0 }; }
 function pipsFor(b, n) { return [...Array(Math.min(Math.max(n, b), 24))].map((_, i) => `<i class="${i < b ? 'left' : ''}"></i>`).join('') + (b < 0 ? [...Array(Math.min(-b, 12))].map(() => '<i class="debt"></i>').join('') : ''); }
 const kv = rows => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
@@ -511,9 +663,10 @@ const presentOf = l => Object.values(l.marks).filter(m => m === 'p').length;
 /* teacher */
 route(/^\/t(?:\/(\w+))?$/, page => {
   page = ['today', 'lessons', 'groups', 'pay', 'profile'].includes(page) ? page : 'today';
+  if (!teacherPicked) { const u = unmarked()[0]; if (u) teacherId = G(u.gid).teacherId; teacherPicked = true; }
   const t = TCH(teacherId), mine = tLessons(), first = t.name.split(' ')[0];
   if (page === 'today') {
-    const list = [...mine.filter(l => l.status === 'planned' && l.date < T), ...mine.filter(l => l.date === T)].sort(byTime);
+    const list = [...mine.filter(l => l.status === 'planned' && l.date < T), ...mine.filter(l => l.date === T && l.status !== 'cancelled')].sort(byTime);
     const next = mine.filter(l => l.date > T).sort(byTime).slice(0, 4);
     if (!teacherLesson || !list.find(l => l.id === teacherLesson)) { const f = list.find(l => l.status === 'planned') || list[0]; teacherLesson = f ? f.id : null; teacherDraft = {}; }
     const L = S.lessons.find(l => l.id === teacherLesson);
@@ -572,20 +725,20 @@ route(/^\/t(?:\/(\w+))?$/, page => {
 /* parent + student share the child's data */
 function lessonsAhead(g, n = 14) { return S.lessons.filter(l => l.gid === g.id && l.date >= T && l.date < iso(addDays(TODAY, n)) && l.status === 'planned').sort(byTime); }
 function scheduleTable(s) {
-  const g = G(s.gid), ls = lessonsAhead(g);
+  const g = G(s.gid), ls = S.lessons.filter(l => l.gid === g.id && l.date >= T && l.date < iso(addDays(TODAY, 14)) && l.status !== 'held').sort(byTime);
   return `<section class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>День</th><th>Время</th><th>Занятие</th><th>Аудитория</th><th>Преподаватель</th></tr></thead><tbody>
-  ${ls.map(l => `<tr><td><b>${rel(l.date)}</b></td><td class="num">${l.start}–${hhmm(mins(l.start) + l.dur)}</td><td>${esc(g.name)}</td><td class="muted">${esc(ROOM(g.roomId).name)}</td><td>${esc(TCH(g.teacherId).name)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">Ближайших уроков нет.</div></td></tr>`}
+  ${ls.map(l => `<tr><td><b>${rel(l.date)}</b></td><td class="num">${l.start}–${hhmm(mins(l.start) + l.dur)}</td><td>${esc(g.name)}${l.status === 'cancelled' ? ` <span class="pill x">отменён: ${esc((l.reason || '').toLowerCase())}</span>` : ''}</td><td class="muted">${esc(ROOM(g.roomId).name)}</td><td>${esc(TCH(g.teacherId).name)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">Ближайших уроков нет.</div></td></tr>`}
   </tbody></table></div></section>`;
 }
 function balanceCard(s, payable) {
   const g = G(s.gid), b = balance(s.id);
-  return `<div class="parent-balance"><div class="small" style="color:#B6C7D8">${esc(s.name.split(' ')[0])} · ${esc(g.name)}</div>
-    <div class="row" style="align-items:baseline;margin-top:10px"><span class="big num">${b}</span><span style="color:#C4D3E2">${b < 0 ? plural(-b, 'занятие в долг', 'занятия в долг', 'занятий в долг') : plural(b, 'занятие осталось', 'занятия осталось', 'занятий осталось')}</span></div>
-    <div class="pips" aria-hidden="true">${pipsFor(b, g.pkgLessons)}</div>
-    <p>${b < 0 ? `К оплате ${money(debt(s.id))}.` : b <= 1 ? 'Абонемент почти закончился — пора продлить.' : 'Списывается только за проведённые уроки.'}</p>
-    ${payable ? `<button class="btn lg" style="width:100%;margin-top:16px" data-act="ppay" data-id="${s.id}">${ic('qr', 20)}Оплатить через Kaspi QR</button>` : ''}</div>`;
+  return `<div class="ab"><div class="top">${AVA(s.name)}<div><b>${esc(s.name)}</b><span>${esc(g.name)} · пакет ${lessonsWord(g.pkgLessons)} за ${money(g.pkgPrice)}</span></div></div>
+    ${abCells(b, g.pkgLessons)}
+    <div class="count"><span class="big num ${b < 0 ? 'red' : ''}">${Math.abs(b)}</span><span>${b < 0 ? plural(-b, 'занятие в долг', 'занятия в долг', 'занятий в долг') : plural(b, 'занятие осталось', 'занятия осталось', 'занятий осталось')}</span></div>
+    <p>${b < 0 ? `К оплате ${money(debt(s.id))}. Занятия уже прошли, поэтому долг закроется первым.` : b <= 1 ? 'Абонемент почти закончился, пора продлить.' : 'Занятие списывается только за проведённый урок.'}</p>
+    ${payable ? `<button class="btn ${b <= 1 ? 'teal' : ''} lg" data-act="ppay" data-id="${s.id}">${ic('qr', 20)}${b < 0 ? `Оплатить ${money(debt(s.id))} через Kaspi QR` : 'Продлить через Kaspi QR'}</button>` : ''}</div>`;
 }
-const histRows = rows => `<div class="hist">${rows.map(r => r.kind === 'pay' ? `<div><span class="small muted">${fdate(r.date)}</span><span>${r.p.method === 'import' ? 'Остаток перенесён' : 'Оплата ' + money(r.p.amount)}</span><b class="teal">+${r.p.lessons}</b></div>` : `<div><span class="small muted">${fdate(r.date)}</span><span>${r.m === 'p' ? 'Был на уроке' : r.m === 'a' ? 'Пропуск без причины' : 'Пропуск по уважительной'}</span><b class="${charges(r.m) ? '' : 'muted'}">${charges(r.m) ? '−1' : '0'}</b></div>`).join('') || '<div class="muted">Пока пусто</div>'}</div>`;
+const histRows = rows => `<div class="hist">${rows.map(r => r.kind === 'pay' ? `<div><span class="small muted">${fdate(r.date)}</span><span>${r.p.method === 'trial' ? 'Пробный урок' : r.p.method === 'import' ? 'Остаток перенесён' : 'Оплата ' + money(r.p.amount)}</span><b class="teal">+${r.p.lessons}</b></div>` : `<div><span class="small muted">${fdate(r.date)}</span><span>${r.m === 'p' ? 'Был на уроке' : r.m === 'a' ? 'Пропуск без причины' : 'Пропуск по уважительной'}</span><b class="${charges(r.m) ? '' : 'muted'}">${charges(r.m) ? '−1' : '0'}</b></div>`).join('') || '<div class="muted">Пока пусто</div>'}</div>`;
 const childSelect = () => `<div class="field"><label for="psel">Ученик</label><select id="psel" data-input="child">${S.students.map(x => `<option value="${x.id}" ${x.id === childId ? 'selected' : ''}>${esc(x.name)} — ${esc(G(x.gid).name)}</option>`).join('')}</select></div>`;
 
 route(/^\/p\/child\/(\w+)$/, id => { if (STU(id)) childId = id; return parentPage('home'); });
@@ -604,7 +757,7 @@ function parentPage(page) {
   }
   if (page === 'schedule') return shell('schedule', `${head('Расписание', `${esc(first)} · ${esc(g.name)} · ближайшие две недели`)}${scheduleTable(s)}`, 'p');
   if (page === 'payments') {
-    const pays = S.payments.filter(p => p.sid === s.id && p.method !== 'import').sort((a, b) => b.date.localeCompare(a.date));
+    const pays = S.payments.filter(p => p.sid === s.id && p.amount > 0).sort((a, b) => b.date.localeCompare(a.date));
     return shell('payments', `${head('Оплаты', `${esc(first)} · пакет ${lessonsWord(g.pkgLessons)} за ${money(g.pkgPrice)}`, `<button class="btn teal" data-act="ppay" data-id="${s.id}">${ic('qr', 18)}Оплатить</button>`)}
     <div class="strip">
       <div class="hl"><div class="v num">${money(pays.reduce((a, p) => a + p.amount, 0))}</div><div class="l">оплачено всего</div></div>
@@ -659,17 +812,39 @@ let catFilter = 'all';
 route(/^\/catalog$/, () => {
   const subj = [...new Set(S.groups.map(g => g.subject))];
   const gs = S.groups.filter(g => catFilter === 'all' || g.subject === catFilter);
-  return `<div class="pub"><header class="pubtop"><div class="in"><a href="#/" class="brand"><img class="mk" src="icons/mark.svg" alt=""><img src="img/logo_sabaq.png" alt="Sabaq"></a><nav><a href="#/catalog" class="on">Каталог</a><a href="#/">Для учебных центров</a></nav><div class="right"><a class="btn ghost sm" href="#/">Войти</a></div></div></header>
-  <section class="pubhero"><span class="live"><span class="dot"></span>Обновляется из расписания центров</span><h1>Свободные места в учебных центрах ${esc(S.center.city)}</h1><p>Не объявление месячной давности: набранная группа исчезает отсюда сама. Первый урок — пробный и бесплатный.</p></section>
-  <div class="filters" role="group" aria-label="Направление"><button class="chip ${catFilter === 'all' ? 'on' : ''}" data-act="cat" data-v="all">Все</button>${subj.map(x => `<button class="chip ${catFilter === x ? 'on' : ''}" data-act="cat" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-  <div class="offers">${gs.map(g => { const n = groupStudents(g.id).length, free = g.capacity - n; return `<article class="offer"><div><h3>${esc(g.name)}</h3><div class="meta">${esc(S.center.name)} · ${esc(S.center.address)} · ${esc(g.age)}<br>${g.slots.map(s => DOW[s.dow]).join(', ')} в ${g.slots[0].start} · ${money(perLesson(g))} за урок, пакетом ${money(g.pkgPrice)}</div></div>
-    <div class="seats"><div class="s" aria-hidden="true">${[...Array(g.capacity)].map((_, i) => `<i class="${i >= n ? 'free' : ''}"></i>`).join('')}</div><span>${free > 0 ? `свободно ${free} из ${g.capacity}` : 'группа набрана'}</span></div>
-    ${free > 0 ? `<button class="btn" data-act="trial" data-id="${g.id}">Пробный урок</button>` : `<button class="btn ghost" disabled>Мест нет</button>`}</article>`; }).join('')}</div><footer class="pubfoot"><span>© 2026 Sabaq</span><span>Места — из живого расписания центров</span></footer></div>`;
+  const freeAll = S.groups.reduce((a, g) => a + Math.max(0, g.capacity - groupStudents(g.id).length), 0);
+  return `<div class="pub"><header class="pubtop"><div class="in"><a href="#/" class="brand"><img class="mk" src="icons/mark.svg" alt=""><img src="img/logo_sabaq.png" alt="Sabaq"></a><nav><a href="#/catalog" class="on">Свободные места</a><a href="#/">Для учебных центров</a></nav><div class="right"><a class="btn ghost sm" href="#/o/catalog">Кабинет центра</a></div></div></header>
+  <section class="pubhero"><div><h1>Свободные места в учебных центрах ${esc(S.center.city)}</h1><p>Места считаются из живого расписания центра: когда группу набирают, она исчезает отсюда сама. Первый урок пробный и бесплатный.</p></div>
+    <div class="stat"><b class="num">${freeAll}</b><span>${plural(freeAll, 'свободное место', 'свободных места', 'свободных мест')} в ${S.groups.length} группах сегодня</span></div></section>
+  <div class="filters" role="group" aria-label="Направление"><button class="chip ${catFilter === 'all' ? 'on' : ''}" data-act="cat" data-v="all">Все направления</button>${subj.map(x => `<button class="chip ${catFilter === x ? 'on' : ''}" data-act="cat" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+  <div class="offers">${gs.map(g => { const n = groupStudents(g.id).length, free = g.capacity - n; return `<article class="offer"><div><h3>${esc(g.name)}</h3><div class="meta">${esc(S.center.name)}, ${esc(S.center.address)} · ${esc(g.age)} · ${esc(TCH(g.teacherId).name)}<br>${g.slots.map(x => DOWF[x.dow]).join(', ')} в ${g.slots[0].start} · <span class="price">${money(perLesson(g))} за урок</span>, пакет ${lessonsWord(g.pkgLessons)} за ${money(g.pkgPrice)}</div></div>
+    <div class="seats"><div class="cells" aria-hidden="true">${[...Array(g.capacity)].map((_, i) => `<i class="${i < n ? 'taken' : 'u'}"></i>`).join('')}</div><span>${free > 0 ? `свободно ${free} из ${g.capacity}` : 'группа набрана'}</span></div>
+    ${free > 0 ? `<button class="btn" data-act="trial" data-id="${g.id}">Записаться на пробный</button>` : `<button class="btn ghost" disabled>Мест нет</button>`}</article>`; }).join('')}</div><footer class="pubfoot"><span>© 2026 Sabaq, Алматы</span><span>Бирюзовая клетка — свободное место. Данные берутся из расписания центра.</span></footer></div>`;
 });
 
 /* ------------------------------------------------------------------ actions */
 const A = {};
-A.reset = () => { localStorage.removeItem(KEY); S = seed(); save(); teacherDone = null; teacherLesson = null; toast('Демо-данные созданы заново'); render(); };
+A['hero-mark'] = el => {
+  hero.marked++; hero.b--; hero.salary += hero.rate;
+  $('#heroAb').innerHTML = heroCard(hero.b >= 0 ? hero.n - hero.b - 1 : 'debt'); $('#heroFx').innerHTML = heroFx();
+  $('#heroFx').querySelectorAll('div').forEach(d => { d.classList.add('flash'); requestAnimationFrame(() => requestAnimationFrame(() => d.classList.remove('flash'))); });
+  const b = $('#heroAb button'); b && b.focus();
+};
+A['hero-reset'] = () => { hero.b += hero.n; hero.marked = 0; hero.salary = 0; $('#heroAb').innerHTML = heroCard(); $('#heroFx').innerHTML = heroFx(); const b = $('#heroAb button'); b && b.focus(); };
+A.convert = el => { const l = S.leads.find(x => x.id === el.dataset.id); const nm = l.name.replace(/^(мама|папа)\s+/i, ''); A['add-student'](el, { lead: l, gid: l.gid, phone: l.phone, parent: /^(мама|папа)/i.test(l.name) ? '' : l.name, hint: nm }); };
+A['remind-all'] = () => {
+  const ds = S.students.filter(s => balance(s.id) < 0);
+  const text = ds.map(s => `${s.parent} (${s.phone}): ${s.name.split(' ')[0]}, долг ${money(debt(s.id))}`).join('\n');
+  modal(`<h2>Напомнить всем должникам</h2><div class="sub">${ds.length} ${plural(ds.length, 'семья', 'семьи', 'семей')} · ${money(ds.reduce((a, s) => a + debt(s.id), 0))}</div>
+    <div class="note">Каждый родитель получит своё сообщение с суммой и Kaspi QR. В демо мы показываем список и копируем его.</div>
+    <div class="field" style="margin-top:12px"><label for="ra">Кому уйдёт</label><textarea id="ra" rows="${Math.min(8, ds.length + 1)}" readonly>${esc(text)}</textarea></div>
+    <div class="actions"><button class="btn ghost" data-close>Закрыть</button><button class="btn teal" id="ras">${ic('send', 17)}Отправить ${ds.length} ${plural(ds.length, 'напоминание', 'напоминания', 'напоминаний')}</button></div>`, d => {
+    $('#ras', d).onclick = async () => { try { await navigator.clipboard.writeText(text); } catch (e) { /* clipboard blocked: list stays on screen */ } ds.forEach(s => S.sent.push({ sid: s.id, date: T, kind: 'debt' })); save(); tourDone('remind'); closeModal(); toast(`${ds.length} ${plural(ds.length, 'напоминание отправлено', 'напоминания отправлены', 'напоминаний отправлены')}`); };
+  });
+};
+A['tour-open'] = () => { S.tourOpen = true; tourMobileOpen = true; save(); $('#tourbox').innerHTML = tourHtml(); };
+A['tour-close'] = () => { S.tourOpen = false; tourMobileOpen = false; save(); $('#tourbox').innerHTML = tourHtml(); };
+A.reset = () => { localStorage.removeItem(KEY); S = seed(); load(); save(); teacherDone = null; teacherLesson = null; toast('Демо-данные созданы заново'); render(); };
 A.week = el => { const d = +el.dataset.d; weekOffset = d === 0 ? 0 : weekOffset + d; render(); };
 A['lead-done'] = el => { const l = S.leads.find(x => x.id === el.dataset.id); l.status = 'done'; save(); toast('Заявка обработана'); render(); };
 A.cat = el => { catFilter = el.dataset.v; render(); };
@@ -690,7 +865,7 @@ A.remind = el => {
   const text = b < 0 ? `Здравствуйте, ${s.parent.split(' ')[0]}! ${s.name.split(' ')[0]} посетил(а) ${lessonsWord(-b)} сверх абонемента в группе «${g.name}». К оплате ${money(debt(s.id))}. Оплатить можно по Kaspi QR в кабинете Sabaq. ${S.center.name}`
     : `Здравствуйте, ${s.parent.split(' ')[0]}! У ${s.name.split(' ')[0]} ${b <= 1 ? 'заканчивается абонемент' : 'осталось ' + lessonsWord(b)} в группе «${g.name}». Продлить можно по Kaspi QR в кабинете Sabaq. ${S.center.name}`;
   modal(`<h2>Напоминание в WhatsApp</h2><div class="sub">${esc(s.parent)} · ${esc(s.phone)}</div><div class="field"><label for="rt">Текст</label><textarea id="rt" rows="5" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;resize:vertical">${esc(text)}</textarea></div><div class="actions"><button class="btn ghost" data-close>Закрыть</button><button class="btn teal" id="copy">${ic('send', 18)}Скопировать текст</button></div>`, d => {
-    $('#copy', d).onclick = async () => { const v = $('#rt', d).value; try { await navigator.clipboard.writeText(v); } catch (e) { $('#rt', d).select(); document.execCommand('copy'); } closeModal(); toast('Текст скопирован — вставьте в чат WhatsApp'); };
+    $('#copy', d).onclick = async () => { const v = $('#rt', d).value; try { await navigator.clipboard.writeText(v); } catch (e) { $('#rt', d).select(); document.execCommand('copy'); } tourDone('remind'); closeModal(); toast('Текст скопирован, вставьте его в чат WhatsApp'); };
   });
 };
 function payDialog(s, fromParent) {
@@ -703,7 +878,7 @@ function payDialog(s, fromParent) {
     </form>`, d => {
     $('#pf', d).onsubmit = e => {
       e.preventDefault(); const k = +$('#pk', d).value;
-      S.payments.push({ id: uid('p'), sid: s.id, date: T, amount: g.pkgPrice * k, lessons: g.pkgLessons * k, method: fromParent ? 'kaspi' : $('#pm', d).value }); save(); closeModal();
+      S.payments.push({ id: uid('p'), sid: s.id, date: T, amount: g.pkgPrice * k, lessons: g.pkgLessons * k, method: fromParent ? 'kaspi' : $('#pm', d).value }); save(); if (fromParent) tourDone('ppay'); closeModal();
       toast(fromParent ? `Оплата ${money(g.pkgPrice * k)} прошла и сразу видна центру` : `Оплата ${money(g.pkgPrice * k)} проведена: +${lessonsWord(g.pkgLessons * k)}`); render();
     };
   });
@@ -711,12 +886,28 @@ function payDialog(s, fromParent) {
 A.pay = el => payDialog(STU(el.dataset.id), false);
 A.ppay = el => payDialog(STU(el.dataset.id), true);
 let modalDraft = {};
+function cancelDialog(l) {
+  const g = G(l.gid), n = groupStudents(g.id).length;
+  modal(`<h2>Отменить урок?</h2><div class="sub">${esc(g.name)} · ${rel(l.date)}, ${l.start} · ${esc(TCH(g.teacherId).name)}</div>
+    <form id="cf"><div class="field"><label for="cr">Причина — её увидят родители</label><select id="cr"><option>Преподаватель заболел</option><option>Праздничный день</option><option>Аудитория занята</option><option>Другое</option></select></div>
+    <div class="note">Занятие не спишется ни у одного из ${n} ${plural(n, 'ученика', 'учеников', 'учеников')}, зарплата за урок не начислится. Родители получат сообщение.</div>
+    <div class="actions"><button type="button" class="btn ghost" data-close>Оставить урок</button><button class="btn danger" type="submit">${ic('ban', 17)}Отменить урок</button></div></form>`, d => {
+    $('#cf', d).onsubmit = e => { e.preventDefault(); l.status = 'cancelled'; l.reason = $('#cr', d).value; l.marks = {}; S.sent.push({ lid: l.id, date: T, n }); save(); tourDone('cancel'); closeModal(); toast(`Урок отменён, ${n} ${plural(n, 'родитель предупреждён', 'родителя предупреждены', 'родителей предупреждены')}`); render(); };
+  });
+}
 A.mark = el => {
   const l = S.lessons.find(x => x.id === el.dataset.id), g = G(l.gid);
-  if (l.date > T) { toast(`Этот урок ещё впереди — ${rel(l.date)} в ${l.start}`); return; }
+  if (l.status === 'cancelled') {
+    modal(`<h2>Урок отменён</h2><div class="sub">${esc(g.name)} · ${rel(l.date)}, ${l.start}</div><div class="note">Причина: ${esc(l.reason || 'не указана')}. Занятия не списаны.</div>
+      <div class="actions"><button class="btn ghost" data-close>Закрыть</button><button class="btn" id="rs">Вернуть в расписание</button></div>`, d => { $('#rs', d).onclick = () => { l.status = 'planned'; delete l.reason; save(); closeModal(); toast('Урок снова в расписании'); render(); }; });
+    return;
+  }
+  const started = l.date < T || (l.date === T && mins(l.start) <= new Date().getHours() * 60 + new Date().getMinutes());
+  if (!started) { cancelDialog(l); return; }
   modalDraft = l.status === 'held' ? { ...l.marks } : {};
   modal(`<h2>${esc(g.name)}</h2><div class="sub">${rel(l.date)}, ${l.start} · ${esc(TCH(g.teacherId).name)} · ${esc(ROOM(g.roomId).name)}</div>
-    <div id="mbox"><div class="mark">${markRows(l, modalDraft)}</div><div class="actions"><button class="btn ghost" data-close>Отмена</button><button class="btn teal" id="mok">${ic('check', 18)}${l.status === 'held' ? 'Сохранить' : 'Урок проведён'}</button></div></div>`, d => {
+    <div id="mbox"><div class="mark">${markRows(l, modalDraft)}</div><div class="actions">${l.status === 'planned' ? `<button class="btn danger grow" id="mcx">${ic('ban', 17)}Урока не было</button>` : ''}<button class="btn ghost" data-close>Закрыть</button><button class="btn teal" id="mok">${ic('check', 18)}${l.status === 'held' ? 'Сохранить' : 'Урок проведён'}</button></div></div>`, d => {
+    const cx = $('#mcx', d); if (cx) cx.onclick = () => { closeModal(); cancelDialog(l); };
     $('#mok', d).onclick = () => { $('#mbox', d).innerHTML = commitMarks(l, modalDraft) + `<div class="actions"><button class="btn" data-close>Готово</button></div>`; render(); };
   });
 };
@@ -726,21 +917,22 @@ A.trial = el => {
     <form id="tf"><div class="field"><label for="tn">Как к вам обращаться</label><input id="tn" required placeholder="Например, мама Алана" autocomplete="name"></div>
     <div class="field"><label for="tp">Телефон для WhatsApp</label><input id="tp" required inputmode="tel" placeholder="+7 7__ ___ __ __" autocomplete="tel"></div>
     <div class="actions"><button type="button" class="btn ghost" data-close>Отмена</button><button class="btn" type="submit">Отправить заявку</button></div></form>`, d => {
-    $('#tf', d).onsubmit = e => { e.preventDefault(); S.leads.push({ id: uid('l'), name: $('#tn', d).value.trim(), phone: $('#tp', d).value.trim(), gid: g.id, date: T, status: 'new' }); save(); closeModal(); toast('Заявка отправлена центру — вам напишут в WhatsApp'); };
+    $('#tf', d).onsubmit = e => { e.preventDefault(); S.leads.push({ id: uid('l'), name: $('#tn', d).value.trim(), phone: $('#tp', d).value.trim(), gid: g.id, date: T, status: 'new' }); save(); tourDone('trial'); closeModal(); toast('Заявка отправлена центру, вам напишут в WhatsApp'); render(); };
   });
 };
-A['add-student'] = () => {
-  modal(`<h2>Новый ученик</h2><div class="sub">Остаток занятий можно перенести из старой таблицы</div>
-    <form id="sf"><div class="field"><label for="sn">Имя и фамилия</label><input id="sn" required></div>
-    <div class="grid2"><div class="field"><label for="sp">Родитель</label><input id="sp" required></div><div class="field"><label for="st">Телефон</label><input id="st" required inputmode="tel" placeholder="+7 7__ ___ __ __"></div></div>
-    <div class="field"><label for="sg">Группа</label><select id="sg">${S.groups.map(g => { const free = g.capacity - groupStudents(g.id).length; return `<option value="${g.id}" ${free <= 0 ? 'disabled' : ''}>${esc(g.name)} — ${free > 0 ? 'свободно ' + free : 'мест нет'}</option>`; }).join('')}</select></div>
-    <div class="field"><label for="so">Перенести остаток занятий (если был)</label><input id="so" type="number" value="0" min="-20" max="50"></div>
+A['add-student'] = (el, pre = {}) => {
+  modal(`<h2>${pre.lead ? 'Записать в группу' : 'Новый ученик'}</h2><div class="sub">${pre.lead ? `Заявка из каталога: ${esc(pre.lead.name)}, ${esc(pre.lead.phone)}` : 'Остаток занятий можно перенести из старой таблицы'}</div>
+    <form id="sf"><div class="field"><label for="sn">Имя и фамилия ученика</label><input id="sn" required placeholder="${pre.lead ? 'Например, Алан Сеитов' : ''}"></div>
+    <div class="grid2"><div class="field"><label for="sp">Родитель</label><input id="sp" required value="${esc(pre.parent || '')}"></div><div class="field"><label for="st">Телефон</label><input id="st" required inputmode="tel" placeholder="+7 7__ ___ __ __" value="${esc(pre.phone || '')}"></div></div>
+    <div class="field"><label for="sg">Группа</label><select id="sg">${S.groups.map(g => { const free = g.capacity - groupStudents(g.id).length; return `<option value="${g.id}" ${free <= 0 ? 'disabled' : ''} ${pre.gid === g.id ? 'selected' : ''}>${esc(g.name)} — ${free > 0 ? 'свободно ' + free : 'мест нет'}</option>`; }).join('')}</select></div>
+    ${pre.lead ? '<div class="note">Первый урок пробный: занятие не спишется, абонемент родитель оплатит после него.</div>' : '<div class="field"><label for="so">Перенести остаток занятий (если был)</label><input id="so" type="number" value="0" min="-20" max="50"></div>'}
     <div class="actions"><button type="button" class="btn ghost" data-close>Отмена</button><button class="btn" type="submit">Добавить ученика</button></div></form>`, d => {
     $('#sf', d).onsubmit = e => {
       e.preventDefault(); const id = uid('s');
       S.students.push({ id, name: $('#sn', d).value.trim(), parent: $('#sp', d).value.trim(), phone: $('#st', d).value.trim(), gid: $('#sg', d).value, since: T });
-      const o = +$('#so', d).value || 0; if (o) S.payments.push({ id: uid('p'), sid: id, date: T, amount: 0, lessons: o, method: 'import' });
-      save(); closeModal(); toast('Ученик добавлен'); location.hash = '/o/s/' + id;
+      const o = $('#so', d) ? +$('#so', d).value || 0 : 1; if (o) S.payments.push({ id: uid('p'), sid: id, date: T, amount: 0, lessons: o, method: pre.lead ? 'trial' : 'import' });
+      if (pre.lead) { pre.lead.status = 'student'; tourDone('convert'); }
+      save(); closeModal(); toast(pre.lead ? 'Ученик записан, заявка закрыта' : 'Ученик добавлен'); location.hash = '/o/s/' + id;
     };
   });
 };
@@ -807,14 +999,16 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { const go = e.target.closest && e.target.closest('[data-go]'); if (go && e.key === 'Enter') location.hash = go.dataset.go.slice(1); });
 document.addEventListener('input', e => {
   const k = e.target.dataset.input; if (!k) return;
+  if (k === 'loss') { const kk = e.target.dataset.k; LOSS[kk] = +e.target.value; $('#o-' + kk).textContent = LOSS_FMT[kk](LOSS[kk]); $('#receipt').innerHTML = lossCalc(); return; }
   if (k === 'q') { studentQuery = e.target.value; const pos = e.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); }
 });
 document.addEventListener('change', e => {
   const k = e.target.dataset.input; if (!k) return;
   if (k === 'gf') { studentFilter = e.target.value; render(); }
   if (k === 'gsearch') { studentQuery = e.target.value; studentFilter = 'all'; if (location.hash !== '#/o/students') location.hash = '/o/students'; else render(); }
+  if (k === 'fixed') { S.fixed = Math.max(0, +e.target.value || 0); save(); render(); }
   if (k === 'policy') { S.policy.chargeAbsent = e.target.checked; save(); toast(e.target.checked ? 'Пропуски без причины теперь списываются' : 'Пропуски больше не списываются — остатки пересчитаны'); render(); }
-  if (k === 'teacher') { teacherId = e.target.value; teacherLesson = null; teacherDone = null; render(); }
+  if (k === 'teacher') { teacherPicked = true; teacherId = e.target.value; teacherLesson = null; teacherDone = null; render(); }
   if (k === 'child') { childId = e.target.value; render(); }
 });
 
