@@ -229,7 +229,7 @@ function render() {
     const m = h.match(re); if (!m) continue;
     const keep = h === lastRoute ? window.scrollY : 0; lastRoute = h;
     document.getElementById('app').innerHTML = fn(...m.slice(1));
-    document.getElementById('tourbox').innerHTML = h === '/' ? '' : tourHtml();
+    document.getElementById('tourbox').innerHTML = (h === '/' || PUB.test(h)) ? '' : tourHtml();
     window.scrollTo(0, keep); after.forEach(f => f()); after = []; return;
   }
   location.hash = '/';
@@ -284,8 +284,8 @@ route(/^\/$/, () => `
 <div class="lp">
   <header class="lp-top"><div class="lp-in">
     <a href="#/" class="brand"><img class="mk" src="icons/mark.svg" alt=""><img src="img/logo_sabaq.png" alt="Sabaq"></a>
-    <nav class="lp-nav" aria-label="Разделы страницы"><a href="#loss" data-scroll>Чек потерь</a><a href="#roles" data-scroll>Кабинеты</a><a href="#cmp" data-scroll>Сравнение</a><a href="#price" data-scroll>Цена</a><a href="#/catalog">Каталог мест</a></nav>
-    <a class="btn" href="#/o/home">Открыть демо</a>
+    <nav class="lp-nav" aria-label="Разделы страницы"><a href="#loss" data-scroll>Чек потерь</a><a href="#roles" data-scroll>Кабинеты</a><a href="#cmp" data-scroll>Сравнение</a><a href="#price" data-scroll>Цена</a><a href="#/catalog">Каталог мест</a><a href="#/about">О нас</a></nav>
+    <span class="lp-acts"><a class="lp-link" href="#/signin">Войти</a><a class="btn" href="#/signup">Подключить центр</a></span>
   </div></header>
 
   <section class="lp-hero"><div class="lp-in">
@@ -349,15 +349,178 @@ route(/^\/$/, () => `
     </div>
     <div class="plan"><div class="nm">Тариф «Рост»</div><div class="amount">35 000 ₸<span>в месяц</span></div>
       <ul><li>Кабинеты владельца, преподавателя, родителя и ученика</li><li>Kaspi QR и напоминания в WhatsApp</li><li>Зарплата из посещаемости, выгрузка в Excel</li><li>Каталог свободных мест для набора</li></ul>
-      <a class="btn lg" href="#/o/home">Открыть демо-центр</a><div class="fine">Без карты и договора: демо работает прямо в браузере</div></div>
+      <a class="btn lg" href="#/signup">Начать 14 дней бесплатно</a><div class="fine"><a href="#/pricing">Все тарифы</a> · <a href="#/o/home">открыть демо-центр</a></div></div>
   </div></section>
 
-  <footer class="lp-foot"><div class="lp-in">
+  ${pubFoot()}
+</div>`);
+
+/* ------------------------------------------------------------------ public pages: sign-up, sign-in, pricing, about, contact, terms, privacy */
+const PUB = /^\/(signup|signin|pricing|about|contact|terms|privacy)$/;
+const ACC_KEY = 'sabaq-account-v1';
+const account = () => { try { return JSON.parse(localStorage.getItem(ACC_KEY)); } catch (e) { return null; } };
+const pubTop = () => `<header class="lp-top"><div class="lp-in">
+    <a href="#/" class="brand"><img class="mk" src="icons/mark.svg" alt=""><img src="img/logo_sabaq.png" alt="Sabaq"></a>
+    <nav class="lp-nav" aria-label="Страницы сайта"><a href="#/pricing">Тарифы</a><a href="#/about">О нас</a><a href="#/contact">Контакты</a><a href="#/catalog">Каталог мест</a></nav>
+    <span class="lp-acts"><a class="lp-link" href="#/signin">Войти</a><a class="btn" href="#/signup">Подключить центр</a></span>
+  </div></header>`;
+const pubFoot = () => `<footer class="lp-foot"><div class="lp-in">
     <span class="brand"><img class="mk" src="icons/mark.svg" alt=""><span>© 2026 Sabaq, Алматы</span></span>
+    <nav class="foot-nav" aria-label="Нижнее меню"><a href="#/pricing">Тарифы</a><a href="#/about">О нас</a><a href="#/contact">Контакты</a><a href="#/terms">Условия использования</a><a href="#/privacy">Политика конфиденциальности</a></nav>
     <span class="muted">Учебный MVP, МУИТ. Данные демонстрационные.</span>
     <button class="btn ghost sm" data-act="reset">${ic('reset', 14)}Сбросить демо</button>
-  </div></footer>
-</div>`);
+  </div></footer>`;
+const pub = (body, cls = '') => `<div class="lp pub ${cls}">${pubTop()}<main id="main">${body}</main>${pubFoot()}</div>`;
+const fld = (id, label, type = 'text', attrs = '') => `<label class="field" for="${id}">${label}<input id="${id}" name="${id}" type="${type}" ${attrs}></label>`;
+const ferr = id => `<p class="ferr" id="${id}" role="alert" hidden></p>`;
+const showErr = (id, msg) => { const e = document.getElementById(id); e.textContent = msg; e.hidden = !msg; };
+const phoneOk = v => v.replace(/\D/g, '').length >= 10;
+const normPhone = v => { const d = v.replace(/\D/g, ''); return d.length === 11 && d[0] === '8' ? '7' + d.slice(1) : d.length === 10 ? '7' + d : d; };
+
+/* sign-up */
+route(/^\/signup$/, () => { after.push(bindSignup); return pub(`
+<section class="auth"><div class="lp-in auth-in">
+  <div class="auth-side">
+    <h1>Подключите центр за один день</h1>
+    <p class="lp-sub">Заполните заявку: мы перенесём ваш Excel и обучим преподавателей. Первые 14 дней бесплатно, без карты.</p>
+    <ol class="steps-pub"><li><b>Заявка</b><span>2 минуты, эта форма</span></li><li><b>Перенос данных</b><span>ученики, группы, остатки абонементов</span></li><li><b>Первый урок в Sabaq</b><span>преподаватель отмечает с телефона</span></li></ol>
+  </div>
+  <form class="auth-card" id="fSignup" novalidate>
+    <h2>Регистрация центра</h2>
+    ${fld('suCentre', 'Название центра', 'text', 'autocomplete="organization" required')}
+    <div class="frow">${fld('suCity', 'Город', 'text', 'autocomplete="address-level2" value="Алматы" required')}
+    <label class="field" for="suSize">Учеников<select id="suSize" name="suSize"><option>до 50</option><option selected>50–300</option><option>больше 300</option></select></label></div>
+    ${fld('suName', 'Ваше имя', 'text', 'autocomplete="name" required')}
+    ${fld('suPhone', 'Телефон', 'tel', 'autocomplete="tel" inputmode="tel" placeholder="+7 7__ ___ __ __" required')}
+    ${fld('suPass', 'Пароль, не меньше 8 символов', 'password', 'autocomplete="new-password" minlength="8" required')}
+    <label class="check"><input type="checkbox" id="suAgree"> <span>Я принимаю <a href="#/terms">условия использования</a> и <a href="#/privacy">политику конфиденциальности</a></span></label>
+    ${ferr('suErr')}
+    <button class="btn lg" type="submit">Создать аккаунт центра</button>
+    <p class="fine">Уже есть аккаунт? <a href="#/signin">Войти</a></p>
+    <p class="fine">Демо: аккаунт сохраняется только в этом браузере, письма и SMS не отправляются.</p>
+  </form>
+</div></section>`, 'pub-auth'); });
+function bindSignup() {
+  $('#fSignup').onsubmit = e => {
+    e.preventDefault();
+    const v = id => $('#' + id).value.trim();
+    if (!v('suCentre') || !v('suName')) return showErr('suErr', 'Заполните название центра и ваше имя.');
+    if (!phoneOk(v('suPhone'))) return showErr('suErr', 'Введите телефон полностью, например +7 701 123 45 67.');
+    if (v('suPass').length < 8) return showErr('suErr', 'Пароль слишком короткий: нужно не меньше 8 символов.');
+    if (!$('#suAgree').checked) return showErr('suErr', 'Чтобы продолжить, примите условия и политику конфиденциальности.');
+    localStorage.setItem(ACC_KEY, JSON.stringify({ centre: v('suCentre'), city: v('suCity'), size: $('#suSize').value, name: v('suName'), phone: normPhone(v('suPhone')), pass: v('suPass') }));
+    toast(`Аккаунт «${v('suCentre')}» создан. Пока вы смотрите демо-центр`);
+    location.hash = '/o/home';
+  };
+}
+
+/* sign-in */
+route(/^\/signin$/, () => { after.push(bindSignin); return pub(`
+<section class="auth"><div class="lp-in auth-in">
+  <div class="auth-side">
+    <h1>Вход в Sabaq</h1>
+    <p class="lp-sub">Владелец и администратор входят по телефону и паролю. Преподаватели и родители получают ссылку-приглашение от центра.</p>
+    <div class="demo-roles"><p class="fine">Или откройте демо без пароля:</p>
+      <a class="btn ghost" href="#/o/home">Владелец</a><a class="btn ghost" href="#/t/today">Преподаватель</a><a class="btn ghost" href="#/p/home">Родитель</a><a class="btn ghost" href="#/s/home">Ученик</a></div>
+  </div>
+  <form class="auth-card" id="fSignin" novalidate>
+    <h2>Войти</h2>
+    ${fld('siPhone', 'Телефон', 'tel', 'autocomplete="tel" inputmode="tel" required')}
+    ${fld('siPass', 'Пароль', 'password', 'autocomplete="current-password" required')}
+    ${ferr('siErr')}
+    <button class="btn lg" type="submit">Войти</button>
+    <p class="fine">Нет аккаунта? <a href="#/signup">Подключить центр</a> · Забыли пароль? <a href="#/contact">Напишите нам</a></p>
+  </form>
+</div></section>`, 'pub-auth'); });
+function bindSignin() {
+  $('#fSignin').onsubmit = e => {
+    e.preventDefault();
+    const a = account(), ph = normPhone($('#siPhone').value), pw = $('#siPass').value;
+    if (!a) return showErr('siErr', 'В этом браузере ещё нет аккаунта. Зарегистрируйте центр или откройте демо без пароля.');
+    if (a.phone !== ph || a.pass !== pw) return showErr('siErr', 'Телефон или пароль не подходят. Проверьте раскладку и попробуйте ещё раз.');
+    toast(`С возвращением, ${a.name}`); location.hash = '/o/home';
+  };
+}
+
+/* pricing */
+const PLANS = [
+  ['Старт', 15000, 'до 50 учеников', ['Расписание и посещаемость', 'Абонементы и долги', 'Кабинет родителя', 'Kaspi QR'], ''],
+  ['Рост', 35000, '50–300 учеников', ['Всё из «Старта»', 'Зарплата из посещаемости', 'Напоминания в WhatsApp', 'Аналитика владельца', 'Каталог свободных мест'], 'hl'],
+  ['Сеть', 70000, 'несколько филиалов', ['Всё из «Роста»', 'Сводка по филиалам', 'Роли и права доступа', 'Личный менеджер'], '']];
+route(/^\/pricing$/, () => pub(`
+<section class="lp-sec pub-head"><div class="lp-in">
+  <h1>Тарифы</h1>
+  <p class="lp-sub">Цена — меньше 1 % оборота центра. Первые 14 дней бесплатно на ваших данных, без карты и договора.</p>
+  <div class="plans">${PLANS.map(([n, p, who, f, c]) => `<div class="plan ${c}">${c ? '<div class="badge-pop">Чаще всего выбирают</div>' : ''}<div class="nm">${n} · ${who}</div><div class="amount">${money(p)}<span>в месяц</span></div>
+    <ul>${f.map(x => `<li>${x}</li>`).join('')}</ul><a class="btn lg ${c ? '' : 'ghost'}" href="#/signup">Начать 14 дней бесплатно</a></div>`).join('')}</div>
+  <div class="price-facts"><div><b>100 000 ₸</b><span>внедрение под ключ, один раз: переносим Excel, учим команду</span></div><div><b>−15 %</b><span>при оплате за год</span></div><div><b>0 ₸</b><span>для родителей и учеников — платит только центр</span></div></div>
+  <h2 class="faq-h">Частые вопросы</h2>
+  <div class="faq">${[['Что будет после 14 дней?', 'Вы выбираете тариф и оплачиваете счёт. Если не подошло — выгружаем ваши данные в Excel, и всё.'], ['Можно сменить тариф?', 'Да, в любой момент. Разница пересчитывается с следующего месяца.'], ['Где хранятся данные?', 'На серверах в Казахстане, как требует закон о персональных данных. Подробнее — в политике конфиденциальности.'], ['Есть ли комиссия с оплат Kaspi?', 'Sabaq не берёт комиссию. Комиссия Kaspi — по вашему договору с банком.']].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>
+</div></section>`));
+
+/* about */
+route(/^\/about$/, () => pub(`
+<section class="lp-sec pub-head"><div class="lp-in narrow">
+  <h1>О нас</h1>
+  <p class="lp-lead">Sabaq по-казахски — «урок». Мы делаем учёт для частных учебных центров Казахстана: чтобы каждый проведённый урок был списан и оплачен, а преподаватель получил за него зарплату.</p>
+  <h2>Почему мы это делаем</h2>
+  <p class="lp-sub">В центре на 150 учеников ставят около 1 200 отметок посещаемости в месяц. Каждая из них может потеряться между тетрадью, Excel, Kaspi и WhatsApp. По нашей оценке, центр теряет так 2–4 % оборота. Мы проверяем эту оценку на пилотных центрах.</p>
+  <h2>Команда</h2>
+  <div class="team"><div class="tm">${AVA('Марсель Каримов', 'xl')}<div><b>Марсель Каримов</b><span>продукт и разработка</span></div></div><div class="tm">${AVA('Темерлан Альмухамет', 'xl')}<div><b>Темерлан Альмухамет</b><span>продажи и внедрение</span></div></div></div>
+  <h2>Что сейчас</h2>
+  <p class="lp-sub">Это учебный MVP, сделанный в Международном университете информационных технологий (Алматы, 2026) на курсах «Управление IT-продуктами» и «Экономика бизнеса». Оплата Kaspi и отправка в WhatsApp пока имитируются, данные демо-центра хранятся только в вашем браузере.</p>
+  <div class="lp-cta"><a class="btn lg" href="#/o/home">Открыть демо</a><a class="btn lg ghost" href="#/contact">Написать нам</a></div>
+</div></section>`));
+
+/* contact */
+route(/^\/contact$/, () => { after.push(bindContact); return pub(`
+<section class="auth"><div class="lp-in auth-in">
+  <div class="auth-side">
+    <h1>Контакты</h1>
+    <p class="lp-sub">Отвечаем в рабочее время по Алматы, с 9:00 до 21:00, пока в центрах идут уроки.</p>
+    <ul class="contact-list"><li>${ic('send', 18)}<span><b>Заявка с сайта</b>форма справа — ответим в WhatsApp</span></li><li>${ic('users', 18)}<span><b>Пилот для центра</b>14 дней бесплатно, перенос Excel под ключ</span></li><li>${ic('home', 18)}<span><b>Где мы</b>Алматы, МУИТ — учебный проект</span></li></ul>
+  </div>
+  <form class="auth-card" id="fContact" novalidate>
+    <h2>Напишите нам</h2>
+    ${fld('ctName', 'Имя', 'text', 'autocomplete="name" required')}
+    ${fld('ctPhone', 'Телефон для ответа в WhatsApp', 'tel', 'autocomplete="tel" inputmode="tel" required')}
+    <label class="field" for="ctMsg">Сообщение<textarea id="ctMsg" rows="4" placeholder="Например: центр на 120 учеников, хотим попробовать"></textarea></label>
+    ${ferr('ctErr')}
+    <button class="btn lg" type="submit">Отправить сообщение</button>
+    <p class="fine">Демо: сообщение сохраняется в заявках демо-центра, а не отправляется.</p>
+  </form>
+</div></section>`, 'pub-auth'); });
+function bindContact() {
+  $('#fContact').onsubmit = e => {
+    e.preventDefault();
+    const n = $('#ctName').value.trim(), ph = $('#ctPhone').value.trim();
+    if (!n) return showErr('ctErr', 'Напишите, как к вам обращаться.');
+    if (!phoneOk(ph)) return showErr('ctErr', 'Введите телефон полностью, чтобы мы могли ответить.');
+    $('#fContact').reset(); showErr('ctErr', '');
+    toast('Сообщение отправлено. Ответим в WhatsApp в течение рабочего дня');
+  };
+}
+
+/* terms + privacy */
+const doc = (title, upd, parts) => pub(`<section class="lp-sec pub-head"><div class="lp-in narrow doc">
+  <h1>${title}</h1><p class="fine">Редакция от ${upd} · демо-версия документа для учебного MVP</p>
+  ${parts.map(([h, t]) => `<h2>${h}</h2>${t.map(p => `<p>${p}</p>`).join('')}`).join('')}
+</div></section>`);
+route(/^\/terms$/, () => doc('Условия использования', '1 декабря 2026', [
+  ['1. О сервисе', ['Sabaq — облачный сервис учёта для частных учебных центров: расписание, посещаемость, абонементы, оплаты и зарплата преподавателей.', 'Договор заключается с центром. Преподаватели, родители и ученики пользуются сервисом по приглашению центра и бесплатно.']],
+  ['2. Аккаунт', ['Владелец отвечает за то, кому выдаёт доступ, и за правильность данных, которые вносит центр.', 'Пароль нельзя передавать третьим лицам. Если доступ утерян, напишите нам через страницу «Контакты».']],
+  ['3. Оплата', ['Тариф оплачивается помесячно или за год. Первые 14 дней — бесплатно. Внедрение под ключ оплачивается один раз.', 'Если центр не оплатил тариф, доступ становится «только чтение» на 30 дней, затем данные выгружаются владельцу.']],
+  ['4. Данные центра', ['Данные принадлежат центру. По запросу владельца мы выгружаем их в Excel и удаляем с серверов.']],
+  ['5. Ограничения', ['Sabaq считает списания по правилам, которые настроил центр. Мы не отвечаем за ошибки, вызванные неверными правилами или отметками.', 'Оплата через Kaspi проходит по договору центра с банком; Sabaq не хранит данные банковских карт.']],
+  ['6. Изменения', ['Об изменении условий мы сообщаем владельцу за 14 дней до вступления в силу.']]]));
+route(/^\/privacy$/, () => doc('Политика конфиденциальности', '1 декабря 2026', [
+  ['1. Какие данные мы обрабатываем', ['Имена и телефоны владельца, сотрудников, учеников и родителей; расписание, посещаемость, абонементы и платежи.', 'Мы не собираем документы, удостоверяющие личность, и данные банковских карт.']],
+  ['2. Зачем', ['Только чтобы центр вёл учёт: списывал уроки, показывал родителям остаток, считал зарплату и напоминал о долгах.', 'Мы не продаём данные и не показываем рекламу.']],
+  ['3. Где хранятся', ['На серверах в Республике Казахстан, в соответствии с Законом РК № 94-V «О персональных данных и их защите». Данные шифруются при передаче и хранении.']],
+  ['4. Данные детей', ['Данные учеников вносит центр с согласия родителя. Родитель может попросить центр исправить или удалить данные ребёнка.']],
+  ['5. Кто имеет доступ', ['Сотрудники центра — по ролям, которые назначил владелец. Команда Sabaq — только для поддержки и по запросу центра.']],
+  ['6. Демо-версия', ['В этом учебном MVP данные демо-центра вымышленные и хранятся только в вашем браузере. Кнопка «Сбросить демо» удаляет их.']],
+  ['7. Связь', ['Вопросы о данных — через страницу «Контакты».']]]));
 
 
 /* ------------------------------------------------------------------ avatars: illustrated, deterministic per name (no real photos) */

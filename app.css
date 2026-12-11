@@ -479,3 +479,61 @@ h3{font-size:15px;font-weight:600}
   .lp-foot .btn{margin-left:0}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ---------- public pages: sign-up, sign-in, pricing, about, contact, terms, privacy */
+.lp-acts{margin-left:auto;display:flex;align-items:center;gap:20px}
+.lp-top .lp-acts .btn{margin-left:0}
+.lp-link{font-size:14.5px;color:var(--text);font-weight:500}
+.foot-nav{display:flex;gap:18px;flex-wrap:wrap}
+.foot-nav a{color:var(--text2)}
+.pub main{min-height:calc(100vh - 66px - 80px)}
+.pub-head{padding:80px 0 96px}
+.pub h1{font-size:clamp(38px,4.6vw,64px);line-height:1;letter-spacing:-.05em;font-weight:600;color:var(--brand)}
+.lp-in.narrow{max-width:820px}
+.narrow h2{font-size:clamp(24px,2.4vw,30px);margin-top:48px}
+.narrow .lp-sub{max-width:none}
+.auth{padding:72px 0 96px}
+.auth-in{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:72px;align-items:start}
+.auth-card{border:1px solid var(--line);border-radius:var(--r3);padding:32px;display:flex;flex-direction:column;gap:16px;background:#fff;box-shadow:0 24px 48px -32px rgba(15,51,85,.35);animation:pubIn .35s ease-out both}
+.auth-card h2{font-size:26px;letter-spacing:-.03em}
+.auth-card .btn{width:100%}
+.auth-card .fine,.demo-roles .fine{font-size:13px;color:var(--mut)}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field select{height:40px}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--text2);line-height:1.45}
+.check input{width:18px;height:18px;margin-top:1px;accent-color:var(--teal);flex:none}
+.ferr{background:var(--redbg);color:var(--red);font-size:13.5px;padding:10px 12px;border-radius:var(--r1)}
+.steps-pub{list-style:none;counter-reset:s;margin-top:36px;display:flex;flex-direction:column;gap:0;border-top:1px solid var(--line)}
+.steps-pub li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;padding:16px 0;border-bottom:1px solid var(--line)}
+.steps-pub li::before{content:counter(s);grid-row:span 2;width:30px;height:30px;border-radius:50%;background:var(--tealbg,#E6F4F4);color:var(--teal-ink);font-weight:600;display:flex;align-items:center;justify-content:center}
+.steps-pub b{font-size:16px} .steps-pub span{font-size:14px;color:var(--text2)}
+.demo-roles{margin-top:36px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.demo-roles .fine{width:100%}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:48px;align-items:stretch}
+.plans .plan{border:1px solid var(--line);display:flex;flex-direction:column;position:relative;background:#fff}
+.plans .plan.hl{border:2px solid var(--brand)}
+.plans .plan ul{flex:1}
+.plans .amount{font-size:44px}
+.badge-pop{position:absolute;top:-13px;left:28px;background:var(--brand);color:#fff;font-size:12.5px;font-weight:600;padding:4px 12px;border-radius:20px}
+.pub .price-facts{margin-top:48px}
+.faq-h{margin-top:80px}
+.faq{margin-top:24px;border-top:1px solid var(--line);max-width:820px}
+.faq details{border-bottom:1px solid var(--line);padding:18px 0}
+.faq summary{cursor:pointer;font-weight:600;font-size:16.5px;color:var(--text);list-style-position:outside}
+.faq summary:focus-visible{outline:none;box-shadow:var(--focus);border-radius:4px}
+.faq p{margin-top:10px;color:var(--text2);font-size:15px;line-height:1.6}
+.team{display:flex;gap:40px;margin-top:20px;flex-wrap:wrap}
+.tm{display:flex;gap:16px;align-items:center}
+.tm b{display:block;font-size:17px} .tm span{font-size:14px;color:var(--text2)}
+.contact-list{list-style:none;margin-top:32px;border-top:1px solid var(--line)}
+.contact-list li{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid var(--line);color:var(--teal-ink)}
+.contact-list b{display:block;color:var(--text);font-size:15.5px}
+.contact-list span{font-size:14px;color:var(--text2)}
+.doc h2{font-size:22px;margin-top:36px;margin-bottom:8px}
+.doc p{font-size:15.5px;line-height:1.65;color:var(--text2);margin-top:8px;max-width:70ch}
+.doc .fine{font-size:13.5px;color:var(--mut);margin-top:12px}
+@keyframes pubIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:960px){.auth-in{grid-template-columns:1fr;gap:40px}.plans{grid-template-columns:1fr}.lp-top .lp-nav{display:none}}
+@media (max-width:520px){.frow{grid-template-columns:1fr}.auth-card{padding:22px}.lp-link{display:none}}
+@media (prefers-reduced-motion:reduce){.auth-card{animation:none}}
+.plans .amount span{display:block;margin:6px 0 0}
